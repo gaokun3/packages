@@ -15,6 +15,8 @@ Native ARM64 userspace packages for Huawei MateBook E Go (Gaokun3 / SC8280XP) ac
 - **Camera**:
   - `libcamera-gaokun` (all 4 distros): Built from `gaokun3/libcamera-gaokun` (`v0.8.0-gaokun3`) with the `qcom-ife` hardware ISP pipeline, `simple`, and `uvcvideo`, installed into `/opt/libcamera-gaokun` (`--sysconfdir=/etc`, with `/etc/ld.so.conf.d/libcamera-gaokun.conf` and `/etc/profile.d/libcamera-gaokun.sh`) so it has zero file overlap with distro `libcamera 0.7`.
   - `libspa-0.2-libcamera` / `pipewire-plugin-libcamera` / `pipewire-libcamera` (all 4 distros): PipeWire SPA libcamera plugin built from PipeWire `1.6.12` linked against `libcamera-gaokun 0.8.0`.
+- **Video Acceleration (VA-API)**:
+  - `qcom-va-driver` (all 4 distros): Built from `radxa-pkg/qcom-va-driver` (`v1.2.0`, `-Dcdsp_vpp=disabled -Dgpu_copy=enabled -Dvulkan_vpp=enabled`) providing `qcom_drv_video.so` + `msm_drv_video.so` alias and GStreamer VA environment configuration for Qualcomm Iris V4L2 M2M hardware decode/encode.
 
 ## Usage
 

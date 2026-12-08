@@ -40,6 +40,8 @@ echo "==> Building Fedora 45 ARM64 .rpm packages via $CONTAINER_RUNTIME ($FEDORA
   -e LIBCAMERA_URL="$LIBCAMERA_URL" \
   -e PIPEWIRE_VERSION="$PIPEWIRE_VERSION" \
   -e PIPEWIRE_URL="$PIPEWIRE_URL" \
+  -e QCOM_VA_DRIVER_VERSION="$QCOM_VA_DRIVER_VERSION" \
+  -e QCOM_VA_DRIVER_URL="$QCOM_VA_DRIVER_URL" \
   "$FEDORA_CONTAINER" \
   bash -euo pipefail -c '
 dnf5 -y install \
@@ -49,7 +51,8 @@ dnf5 -y install \
   libqrtr-glib-devel polkit-devel python3-devel \
   python3-pyyaml python3-ply python3-jinja2 libyaml-devel gnutls-devel openssl \
   elfutils-devel libunwind-devel systemd-devel libevent-devel libdrm-devel \
-  libjpeg-turbo-devel
+  libjpeg-turbo-devel \
+  libva-devel mesa-libEGL-devel mesa-libGLES-devel mesa-libgbm-devel vulkan-loader-devel glslang
 
 TOP=/root/rpmbuild
 mkdir -p "$TOP/SOURCES" "$TOP/SPECS" "$TOP/RPMS"
@@ -61,6 +64,7 @@ curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/iio-se
 curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/libfprint-gaokun-${LIBFPRINT_VERSION}.tar.gz" "$LIBFPRINT_URL"
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 -o "$TOP/SOURCES/libcamera-gaokun-${LIBCAMERA_VERSION}.tar.gz" "$LIBCAMERA_URL"
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 -o "$TOP/SOURCES/pipewire-${PIPEWIRE_VERSION}.tar.gz" "$PIPEWIRE_URL"
+curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 -o "$TOP/SOURCES/qcom-va-driver-${QCOM_VA_DRIVER_VERSION}.tar.gz" "$QCOM_VA_DRIVER_URL"
 
 cp /repo/patches/hexagonrpc/0001-hexagonfs-strip-cr.patch "$TOP/SOURCES/"
 cp /repo/patches/libssc/0001-gaokun3-continuous-ambient-light-and-retry.patch "$TOP/SOURCES/"
@@ -82,6 +86,7 @@ rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/libcamera-gaokun.spec"
 dnf5 -y install "$TOP/RPMS/aarch64/libcamera-gaokun-"*.rpm
 
 QA_RPATHS=0x0002 rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/pipewire-plugin-libcamera.spec"
+rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/qcom-va-driver.spec"
 
 rm -f /out/*.rpm
 for rpm in "$TOP"/RPMS/aarch64/*.rpm; do

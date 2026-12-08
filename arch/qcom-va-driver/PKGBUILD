@@ -1,0 +1,32 @@
+pkgname=qcom-va-driver
+pkgver=1.2.0
+pkgrel=1
+pkgdesc='VA-API backend for Qualcomm Iris stateful V4L2 devices'
+arch=('aarch64')
+url='https://github.com/radxa-pkg/qcom-va-driver'
+license=('MIT')
+depends=('libva' 'libdrm' 'mesa' 'libglvnd' 'vulkan-icd-loader' 'glibc' 'gcc-libs')
+makedepends=('meson' 'ninja' 'pkgconf' 'vulkan-headers' 'glslang')
+provides=('va-driver')
+source=("qcom-va-driver-${pkgver}.tar.gz::https://github.com/radxa-pkg/qcom-va-driver/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  meson setup build "qcom-va-driver-${pkgver}" \
+    --prefix=/usr \
+    --libdir=lib \
+    --buildtype=release \
+    -Dcdsp_vpp=disabled \
+    -Dgpu_copy=enabled \
+    -Dvulkan_vpp=enabled \
+    -Dtests=false
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  install -Dm0644 "qcom-va-driver-${pkgver}/packaging/environment/60-libva-v4l2.conf" \
+    "${pkgdir}/usr/lib/environment.d/60-libva-v4l2.conf"
+  install -Dm0644 "qcom-va-driver-${pkgver}/packaging/environment/libva-v4l2.sh" \
+    "${pkgdir}/etc/profile.d/libva-v4l2.sh"
+}

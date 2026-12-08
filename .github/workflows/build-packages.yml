@@ -76,5 +76,5 @@ jobs:
           else
             gh release create "$TAG" -R "$REPO" --target main release/* \
               --title "Gaokun3 Userspace Packages ${TAG}" \
-              --notes "Native ARM64 userspace packages (sensors, fingerprint, and camera) for Ubuntu 26.04, Debian 14, Fedora 45, and Arch Linux ARM."
+              --notes "Native ARM64 userspace packages (sensors, fingerprint, camera, and VA-API video acceleration) for Ubuntu 26.04, Debian 14, Fedora 45, and Arch Linux ARM."
           fi

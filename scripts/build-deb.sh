@@ -49,6 +49,8 @@ echo "==> Building $DISTRO ARM64 .deb packages via $CONTAINER_RUNTIME ($CONTAINE
   -e LIBCAMERA_URL="$LIBCAMERA_URL" \
   -e PIPEWIRE_VERSION="$PIPEWIRE_VERSION" \
   -e PIPEWIRE_URL="$PIPEWIRE_URL" \
+  -e QCOM_VA_DRIVER_VERSION="$QCOM_VA_DRIVER_VERSION" \
+  -e QCOM_VA_DRIVER_URL="$QCOM_VA_DRIVER_URL" \
   "$CONTAINER" \
   bash -euo pipefail -c '
 export DEBIAN_FRONTEND=noninteractive
@@ -59,7 +61,8 @@ apt-get install -y --no-install-recommends \
   libprotobuf-c-dev protobuf-c-compiler protobuf-compiler python3-dev libqmi-glib-dev libqrtr-glib-dev \
   libpolkit-gobject-1-dev systemd-dev udev \
   python3-yaml python3-ply python3-jinja2 libyaml-dev libgnutls28-dev openssl \
-  libdw-dev libunwind-dev libudev-dev libevent-dev libdrm-dev libjpeg-dev
+  libdw-dev libunwind-dev libudev-dev libevent-dev libdrm-dev libjpeg-dev \
+  libva-dev libegl-dev libgles-dev libgbm-dev libvulkan-dev glslang-tools
 
 mkdir -p /build
 cd /build
@@ -285,6 +288,36 @@ Replaces: libspa-0.2-libcamera
 Description: PipeWire SPA libcamera plugin built against libcamera-gaokun 0.8.0
 EOF
 dpkg-deb --root-owner-group --build "$STAGE" "/out/libspa-0.2-libcamera_${PIPEWIRE_VERSION}-1gaokun1_arm64.deb"
+
+# 7. qcom-va-driver (VA-API hardware video decode & encode backend for Qualcomm Iris)
+echo "==> Building qcom-va-driver ${QCOM_VA_DRIVER_VERSION}"
+mkdir -p /build/qcom-va-driver
+curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 "$QCOM_VA_DRIVER_URL" | tar -xz --strip-components=1 -C /build/qcom-va-driver
+meson setup /build/qcom-va-driver/b /build/qcom-va-driver \
+  --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release \
+  -Dcdsp_vpp=disabled -Dgpu_copy=enabled -Dvulkan_vpp=enabled -Dtests=false
+meson compile -C /build/qcom-va-driver/b
+STAGE=/build/stage-qcom-va-driver
+rm -rf "$STAGE"
+DESTDIR="$STAGE" meson install -C /build/qcom-va-driver/b
+install -Dm0644 /build/qcom-va-driver/packaging/environment/60-libva-v4l2.conf \
+  "$STAGE/usr/lib/environment.d/60-libva-v4l2.conf"
+install -Dm0644 /build/qcom-va-driver/packaging/environment/libva-v4l2.sh \
+  "$STAGE/etc/profile.d/libva-v4l2.sh"
+DEPS="$(calc_shlibs "$STAGE")"
+mkdir -p "$STAGE/DEBIAN"
+cat > "$STAGE/DEBIAN/control" <<EOF
+Package: qcom-va-driver
+Version: ${QCOM_VA_DRIVER_VERSION}-1gaokun1
+Section: video
+Priority: optional
+Architecture: arm64
+Maintainer: cool <bilibili@att.net>
+Depends: ${DEPS}
+Provides: va-driver
+Description: VA-API backend for Qualcomm Iris stateful V4L2 devices
+EOF
+dpkg-deb --root-owner-group --build "$STAGE" "/out/qcom-va-driver_${QCOM_VA_DRIVER_VERSION}-1gaokun1_arm64.deb"
 '
 
 (

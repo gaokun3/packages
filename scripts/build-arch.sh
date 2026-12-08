@@ -85,7 +85,8 @@ fi
 pacman -Syu --noconfirm --needed \
   base-devel meson ninja pkgconf git curl xz \
   glib2 glib2-devel libgudev libgusb nss openssl pixman protobuf-c libqmi libqrtr-glib \
-  python-yaml python-ply python-jinja libyaml gnutls libelf libunwind libevent libdrm libjpeg-turbo
+  python-yaml python-ply python-jinja libyaml gnutls libelf libunwind libevent libdrm libjpeg-turbo \
+  libva libglvnd mesa vulkan-icd-loader vulkan-headers glslang
 
 if ! id -u builder >/dev/null 2>&1; then
   useradd -m -s /bin/bash builder
@@ -134,6 +135,7 @@ build_pkg libssc no
 build_pkg libfprint no
 build_pkg libcamera-gaokun yes
 build_pkg pipewire-libcamera no
+build_pkg qcom-va-driver no
 '
 
 cleanup
