@@ -6,7 +6,6 @@ pkgdesc='PipeWire SPA libcamera plugin built against libcamera-gaokun 0.8.0'
 arch=('aarch64')
 url='https://pipewire.org'
 license=('MIT')
-depends=('pipewire' 'libcamera-gaokun' 'glibc' 'gcc-libs')
 makedepends=('meson' 'ninja' 'pkgconf' 'libcamera-gaokun')
 source=("pipewire-${pkgver}.tar.gz::https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/${pkgver}/pipewire-${pkgver}.tar.gz")
 sha256sums=('SKIP')
@@ -31,6 +30,7 @@ build() {
 }
 
 package() {
+  depends=('pipewire' 'libcamera-gaokun' 'glibc' 'gcc-libs')
   install -Dm0755 build/spa/plugins/libcamera/libspa-libcamera.so \
     "${pkgdir}/usr/lib/spa-0.2/libcamera/libspa-libcamera.so"
 }

@@ -69,11 +69,9 @@ EOF
 %postun -p /sbin/ldconfig
 
 %files
-/opt/libcamera-gaokun/bin/cam
-/opt/libcamera-gaokun/bin/libcamerify
+/opt/libcamera-gaokun/bin/*
 /opt/libcamera-gaokun/lib/libcamera.so.*
 /opt/libcamera-gaokun/lib/libcamera-base.so.*
-/opt/libcamera-gaokun/lib/v4l2-compat.so
 /opt/libcamera-gaokun/lib/libcamera/
 /opt/libcamera-gaokun/libexec/libcamera/
 /opt/libcamera-gaokun/share/libcamera/
