@@ -15,7 +15,7 @@ libfprint built with the Huawei MateBook E Go (gaokun3) Goodix GDIX5125
 QSEECom fpcmd driver.
 
 %prep
-%autosetup -n libfprint-gaokun-v%{version}-gaokun3
+%autosetup -n libfprint-gaokun-%{version}-gaokun3
 
 %build
 %meson \

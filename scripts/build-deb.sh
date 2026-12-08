@@ -52,7 +52,7 @@ apt-get update
 apt-get install -y --no-install-recommends \
   build-essential meson ninja-build pkg-config curl ca-certificates patch file dpkg-dev \
   libglib2.0-dev libgudev-1.0-dev libgusb-dev libssl-dev libpixman-1-dev libnss3-dev \
-  libprotobuf-c-dev protobuf-c-compiler libqmi-glib-dev libqrtr-glib-dev \
+  libprotobuf-c-dev protobuf-c-compiler protobuf-compiler python3-dev libqmi-glib-dev libqrtr-glib-dev \
   libpolkit-gobject-1-dev systemd-dev udev
 
 mkdir -p /build

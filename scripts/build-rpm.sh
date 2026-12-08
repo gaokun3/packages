@@ -42,7 +42,7 @@ dnf5 -y install \
   rpm-build gcc gcc-c++ make meson ninja-build pkgconf-pkg-config curl patch \
   systemd-rpm-macros qrtr-devel xz-devel glib2-devel libgudev-devel libgusb-devel \
   openssl-devel pixman-devel nss-devel protobuf-c-devel libqmi-devel \
-  libqrtr-glib-devel polkit-devel
+  libqrtr-glib-devel polkit-devel python3-devel
 
 TOP=/root/rpmbuild
 mkdir -p "$TOP/SOURCES" "$TOP/SPECS" "$TOP/RPMS"

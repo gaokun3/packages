@@ -9,7 +9,7 @@ Source0:        libssc-%{version}.tar.gz
 Patch0:         0001-gaokun3-continuous-ambient-light-and-retry.patch
 
 BuildRequires:  gcc meson ninja-build pkgconf-pkg-config
-BuildRequires:  glib2-devel protobuf-c-devel libqmi-devel libqrtr-glib-devel
+BuildRequires:  glib2-devel protobuf-c-devel libqmi-devel libqrtr-glib-devel python3-devel
 
 %description
 Library exposing Qualcomm Sensor Core sensors over QRTR/QMI, patched for

@@ -13,7 +13,7 @@ source=("libfprint-gaokun-${pkgver}.tar.gz::https://github.com/gaokun3/libfprint
 sha256sums=('SKIP')
 
 build() {
-  arch-meson "libfprint-gaokun-v${pkgver}-gaokun3" build \
+  arch-meson "libfprint-gaokun-${pkgver}-gaokun3" build \
     -Ddrivers=gaokun3_fpcmd \
     -Dintrospection=false \
     -Ddoc=false \
