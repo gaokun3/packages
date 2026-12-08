@@ -36,13 +36,20 @@ echo "==> Building Fedora 45 ARM64 .rpm packages via $CONTAINER_RUNTIME ($FEDORA
   -e IIO_SENSOR_PROXY_URL="$IIO_SENSOR_PROXY_URL" \
   -e LIBFPRINT_VERSION="$LIBFPRINT_VERSION" \
   -e LIBFPRINT_URL="$LIBFPRINT_URL" \
+  -e LIBCAMERA_VERSION="$LIBCAMERA_VERSION" \
+  -e LIBCAMERA_URL="$LIBCAMERA_URL" \
+  -e PIPEWIRE_VERSION="$PIPEWIRE_VERSION_FEDORA" \
+  -e PIPEWIRE_URL="${PIPEWIRE_URL_BASE}/${PIPEWIRE_VERSION_FEDORA}/pipewire-${PIPEWIRE_VERSION_FEDORA}.tar.gz" \
   "$FEDORA_CONTAINER" \
   bash -euo pipefail -c '
 dnf5 -y install \
   rpm-build gcc gcc-c++ make meson ninja-build pkgconf-pkg-config curl patch \
   systemd-rpm-macros qrtr-devel xz-devel glib2-devel libgudev-devel libgusb-devel \
   openssl-devel pixman-devel nss-devel protobuf-c-devel libqmi-devel \
-  libqrtr-glib-devel polkit-devel python3-devel
+  libqrtr-glib-devel polkit-devel python3-devel \
+  python3-pyyaml python3-ply python3-jinja2 libyaml-devel gnutls-devel openssl \
+  elfutils-devel libunwind-devel systemd-devel libevent-devel libdrm-devel \
+  libjpeg-turbo-devel
 
 TOP=/root/rpmbuild
 mkdir -p "$TOP/SOURCES" "$TOP/SPECS" "$TOP/RPMS"
@@ -52,6 +59,8 @@ curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/hexago
 curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/libssc-${LIBSSC_VERSION}.tar.gz" "$LIBSSC_URL"
 curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/iio-sensor-proxy-${IIO_SENSOR_PROXY_VERSION}.tar.gz" "$IIO_SENSOR_PROXY_URL"
 curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/libfprint-gaokun-${LIBFPRINT_VERSION}.tar.gz" "$LIBFPRINT_URL"
+curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 -o "$TOP/SOURCES/libcamera-gaokun-${LIBCAMERA_VERSION}.tar.gz" "$LIBCAMERA_URL"
+curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 -o "$TOP/SOURCES/pipewire-${PIPEWIRE_VERSION}.tar.gz" "$PIPEWIRE_URL"
 
 cp /repo/patches/hexagonrpc/0001-hexagonfs-strip-cr.patch "$TOP/SOURCES/"
 cp /repo/patches/libssc/0001-gaokun3-continuous-ambient-light-and-retry.patch "$TOP/SOURCES/"
@@ -67,11 +76,17 @@ dnf5 -y install "$TOP/RPMS/aarch64/libssc-"*.rpm
 
 rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/iio-sensor-proxy.spec"
 rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/libfprint.spec"
+rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/libcamera-gaokun.spec"
+
+# Install libcamera-gaokun + -devel so pipewire-plugin-libcamera links against 0.8.0.
+dnf5 -y install "$TOP/RPMS/aarch64/libcamera-gaokun-"*.rpm
+
+rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/pipewire-plugin-libcamera.spec"
 
 rm -f /out/*.rpm
 for rpm in "$TOP"/RPMS/aarch64/*.rpm; do
   case "$(basename "$rpm")" in
-    *-debuginfo-*|*-debugsource-*|libssc-devel-*) continue ;;
+    *-debuginfo-*|*-debugsource-*|libssc-devel-*|libcamera-gaokun-devel-*) continue ;;
     *) cp "$rpm" /out/ ;;
   esac
 done

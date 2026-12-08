@@ -1,0 +1,64 @@
+%global debug_package %{nil}
+%global __strip /bin/true
+
+Name:           libcamera-gaokun
+Version:        0.8.0
+Release:        1.gaokun%{?dist}
+Summary:        libcamera 0.8.0 with Huawei Gaokun3 qcom-ife hardware ISP pipeline
+License:        LGPL-2.1-or-later AND GPL-2.0-or-later
+URL:            https://github.com/gaokun3/libcamera-gaokun
+Source0:        libcamera-gaokun-%{version}.tar.gz
+
+BuildRequires:  gcc gcc-c++ meson ninja-build pkgconf-pkg-config
+BuildRequires:  python3-pyyaml python3-ply python3-jinja2 libyaml-devel
+BuildRequires:  gnutls-devel openssl elfutils-devel libunwind-devel systemd-devel
+BuildRequires:  libevent-devel libdrm-devel libjpeg-turbo-devel
+
+%description
+libcamera 0.8.0 built from gaokun3/libcamera-gaokun with the Qualcomm IFE
+hardware ISP pipeline for Huawei MateBook E Go (gaokun3). Co-installable with
+the distribution libcamera 0.7 package.
+
+%package devel
+Summary:        Development files for libcamera-gaokun
+Requires:       %{name}%{?_isa} = %{version}-%{release}
+
+%description devel
+Development headers and pkg-config files for libcamera-gaokun.
+
+%prep
+%autosetup -n libcamera-gaokun-%{version}-gaokun3
+
+%build
+%meson \
+  -Dpipelines=qcom-ife,simple,uvcvideo \
+  -Dipas=qcom-ife,softisp \
+  -Dcam=enabled \
+  -Dv4l2=enabled \
+  -Dgstreamer=disabled \
+  -Ddocumentation=disabled \
+  -Dtest=false \
+  -Dlc-compliance=disabled \
+  -Dqcam=disabled \
+  -Dpycamera=disabled \
+  -Dwerror=false
+%meson_build
+
+%install
+%meson_install
+
+%files
+%{_bindir}/cam
+%{_bindir}/libcamerify
+%{_libdir}/libcamera.so.*
+%{_libdir}/libcamera-base.so.*
+%{_libdir}/v4l2-compat.so
+%{_libdir}/libcamera/
+%{_libexecdir}/libcamera/
+%{_datadir}/libcamera/
+
+%files devel
+%{_includedir}/libcamera/
+%{_libdir}/libcamera.so
+%{_libdir}/libcamera-base.so
+%{_libdir}/pkgconfig/libcamera*.pc

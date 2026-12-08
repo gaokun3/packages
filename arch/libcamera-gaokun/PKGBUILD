@@ -1,0 +1,33 @@
+pkgname=libcamera-gaokun
+pkgver=0.8.0
+pkgrel=1
+pkgdesc='libcamera 0.8.0 with Huawei Gaokun3 qcom-ife hardware ISP pipeline'
+arch=('aarch64')
+url='https://github.com/gaokun3/libcamera-gaokun'
+license=('LGPL-2.1-or-later' 'GPL-2.0-or-later')
+depends=('glibc' 'gcc-libs' 'gnutls' 'libelf' 'libunwind' 'libyaml' 'libevent' 'libdrm' 'libjpeg-turbo' 'systemd-libs')
+makedepends=('meson' 'ninja' 'pkgconf' 'python-yaml' 'python-ply' 'python-jinja' 'openssl')
+provides=('libcamera.so=0.8-64' 'libcamera-base.so=0.8-64')
+options=('!strip')
+source=("libcamera-gaokun-${pkgver}.tar.gz::https://github.com/gaokun3/libcamera-gaokun/archive/refs/heads/v${pkgver}-gaokun3.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  arch-meson "libcamera-gaokun-${pkgver}-gaokun3" build \
+    -Dpipelines=qcom-ife,simple,uvcvideo \
+    -Dipas=qcom-ife,softisp \
+    -Dcam=enabled \
+    -Dv4l2=enabled \
+    -Dgstreamer=disabled \
+    -Ddocumentation=disabled \
+    -Dtest=false \
+    -Dlc-compliance=disabled \
+    -Dqcam=disabled \
+    -Dpycamera=disabled \
+    -Dwerror=false
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+}

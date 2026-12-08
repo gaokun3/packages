@@ -12,6 +12,9 @@ Native ARM64 userspace packages for Huawei MateBook E Go (Gaokun3 / SC8280XP) ac
   - `iio-sensor-proxy` (Ubuntu 26.04, Fedora 45): `3.9` built with `-Dssc-support=enabled` against patched `libssc` (Debian 14 and Arch ARM official `iio-sensor-proxy 3.9` already link `libssc`).
 - **Fingerprint**:
   - `libfprint` / `libfprint-2-2` (all 4 distros): Built from `gaokun3/libfprint-gaokun` (`v1.94.10-gaokun3`) with the `gaokun3_fpcmd` Goodix GDIX5125 driver.
+- **Camera**:
+  - `libcamera-gaokun` (all 4 distros): Built from `gaokun3/libcamera-gaokun` (`v0.8.0-gaokun3`) with the `qcom-ife` hardware ISP pipeline, `simple`, and `uvcvideo` (co-installable alongside distro `libcamera 0.7`).
+  - `libspa-0.2-libcamera` / `pipewire-plugin-libcamera` / `pipewire-libcamera` (all 4 distros): PipeWire SPA libcamera plugin built from matching PipeWire `1.6.x` linked against `libcamera-gaokun 0.8.0`.
 
 ## Usage
 
