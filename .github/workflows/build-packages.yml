@@ -69,11 +69,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/* --clobber
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" -R "$REPO" release/* --clobber
           else
-            gh release create "$TAG" release/* \
+            gh release create "$TAG" -R "$REPO" --target main release/* \
               --title "Gaokun3 Userspace Packages ${TAG}" \
               --notes "Native ARM64 userspace packages (sensors & fingerprint) for Ubuntu 26.04, Debian 14, Fedora 45, and Arch Linux ARM."
           fi
