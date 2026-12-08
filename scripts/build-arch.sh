@@ -84,7 +84,7 @@ fi
 
 pacman -Syu --noconfirm --needed \
   base-devel meson ninja pkgconf git curl xz \
-  glib2 libgudev libgusb nss openssl pixman protobuf-c libqmi libqrtr-glib
+  glib2 glib2-devel libgudev libgusb nss openssl pixman protobuf-c libqmi libqrtr-glib
 
 if ! id -u builder >/dev/null 2>&1; then
   useradd -m -s /bin/bash builder

@@ -31,9 +31,10 @@ Development headers and pkg-config metadata for libssc.
 
 %install
 %meson_install
+rm -rf %{buildroot}%{_prefix}/lib/python* %{buildroot}%{_libexecdir}/installed-tests %{buildroot}%{_datadir}/installed-tests
 
 %files
-%{_bindir}/ssc-cli
+%{_bindir}/ssccli
 %{_libdir}/libssc.so.*
 
 %files devel

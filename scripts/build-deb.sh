@@ -129,7 +129,8 @@ ldconfig
 STAGE=/build/stage-libssc2
 rm -rf "$STAGE"
 DESTDIR="$STAGE" meson install -C /build/libssc/b
-rm -rf "$STAGE/usr/include" "$STAGE/usr/lib/aarch64-linux-gnu/pkgconfig" "$STAGE/usr/bin"
+rm -rf "$STAGE/usr/include" "$STAGE/usr/lib/aarch64-linux-gnu/pkgconfig" "$STAGE/usr/bin" \
+  "$STAGE/usr/lib/python"* "$STAGE/usr/libexec/installed-tests" "$STAGE/usr/share/installed-tests"
 DEPS="$(calc_shlibs "$STAGE" "libqmi-proxy")"
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
