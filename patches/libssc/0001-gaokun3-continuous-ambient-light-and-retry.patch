@@ -2,23 +2,13 @@ From: cool <bilibili@att.net>
 Subject: [PATCH] sensor: prefer continuous ambient_light SUID and retry SLPI settling
 
 On Huawei MateBook E Go (SC8280XP / gaokun3):
-1. The TCS3701 ambient_light sensor registers two SUIDs: the default
-   on-change (DRI) SUID triggers an SLPI SNS_ASSERT(req_found) crash
-   when enabled, whereas the continuous SUID works properly. Request all
-   SUIDs for ambient_light and skip on-change candidates when another
-   candidate SUID is available.
-2. The SSC 'registry' sensor becomes available ~20s before physical
-   sensors ('accel', 'ambient_light') finish registering on SLPI. Retry
-   SUID discovery for those sensors up to 30 times before giving up.
+1. TCS3701 registers two ambient_light SUIDs; the default DRI SUID crashes
+   SLPI with SNS_ASSERT(req_found), whereas the continuous SUID works.
+2. Physical sensors register ~20s after 'registry'; retry up to 30 times.
 ---
- src/libssc-sensor.c | 68 ++++++++++++++++++++++++++++++++++++++++++---
- 1 file changed, 64 insertions(+), 4 deletions(-)
-
-diff --git a/src/libssc-sensor.c b/src/libssc-sensor.c
-index 8e1a2b1..c94f8a2 100644
 --- a/src/libssc-sensor.c
 +++ b/src/libssc-sensor.c
-@@ -22,6 +22,7 @@
+@@ -23,6 +23,7 @@
  #include "libssc-sensor.h"
  
  #define MAX_RETRIES 100
@@ -26,7 +16,7 @@ index 8e1a2b1..c94f8a2 100644
  
  enum {
  	PROP_NAME = 1,
-@@ -42,6 +43,11 @@ typedef struct {
+@@ -45,6 +46,11 @@
  	SSCSensor *sensor;
  } ReportReceivedContext;
  
@@ -38,7 +28,7 @@ index 8e1a2b1..c94f8a2 100644
  typedef struct _SSCSensorPrivate {
  	guint64 uid_low;
  	guint64 uid_high;
-@@ -57,6 +63,9 @@ typedef struct _SSCSensorPrivate {
+@@ -61,6 +67,9 @@
  	gboolean attr_populated;
  	gboolean service_available;
  	guint service_retries;
@@ -48,7 +38,7 @@ index 8e1a2b1..c94f8a2 100644
  } SSCSensorPrivate;
  
  static void async_initable_iface_init (GAsyncInitableIface *iface);
-@@ -338,10 +347,20 @@ report_received (SSCClient *self, guint32 msg_id, guint64 uid_high, guint64 uid_
+@@ -334,10 +343,20 @@
  			return;
  		}
  
@@ -72,7 +62,7 @@ index 8e1a2b1..c94f8a2 100644
  
  			g_debug ("Discovered '%s' sensor (%" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT ")", priv->data_type, priv->uid_high, priv->uid_low);
  			ssc_suid_response__free_unpacked (suid_msg, NULL);
-@@ -352,6 +371,16 @@ report_received (SSCClient *self, guint32 msg_id, guint64 uid_high, guint64 uid_
+@@ -348,6 +367,16 @@
  			return;
  		/* No sensor available for specified data type, complete task */
  		} else {
@@ -89,7 +79,7 @@ index 8e1a2b1..c94f8a2 100644
  			g_debug ("No '%s' sensor available", priv->data_type);
  			ssc_suid_response__free_unpacked (suid_msg, NULL);
  
-@@ -435,6 +464,25 @@ report_received (SSCClient *self, guint32 msg_id, guint64 uid_high, guint64 uid_
+@@ -438,6 +467,27 @@
  		} else
  			g_debug ("  mount-matrix: undefined");
  
@@ -117,7 +107,7 @@ index 8e1a2b1..c94f8a2 100644
  		/* Sensor initialized, complete task and stop listening */
  		if (ctx->task) {
  			g_signal_handler_disconnect (self, priv->report_id);
-@@ -577,7 +625,7 @@ discover (SSCSensor *self, GTask *task)
+@@ -577,7 +627,7 @@
  	msg.has_enable_updates = true;
  	msg.enable_updates = false;
  	msg.has_only_default_values = true;
@@ -126,7 +116,7 @@ index 8e1a2b1..c94f8a2 100644
  
  	buf = g_array_new (FALSE, FALSE, 1);
  	g_array_set_size (buf, ssc_suid_request__get_packed_size (&msg));
-@@ -676,6 +724,7 @@ client_ready (SSCClient *client, GAsyncResult *result, gpointer user_data)
+@@ -683,6 +733,7 @@
  	/* Wait for sensor service before discovering sensor */
  	priv->service_available = FALSE;
  	priv->service_retries = 0;
@@ -134,7 +124,7 @@ index 8e1a2b1..c94f8a2 100644
  	wait_for_sensor_service (self, task);
  }
  
-@@ -780,6 +829,17 @@ sensor_dispose (GObject *object)
+@@ -795,6 +846,10 @@
  	if (priv->data_type)
  		g_free (priv->data_type);
  

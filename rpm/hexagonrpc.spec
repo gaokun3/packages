@@ -34,8 +34,9 @@ install -Dm0644 %{SOURCE3} %{buildroot}%{_udevrulesdir}/60-hexagonrpcd.rules
 
 %files
 %{_bindir}/hexagonrpcd
-%{_bindir}/chrecd
+%{_libexecdir}/hexagonrpc/chrecd
 %{_libdir}/libhexagonrpc.so*
+%{_mandir}/man1/hexagonrpcd.1*
 %{_unitdir}/hexagonrpcd.service
 %{_sysusersdir}/hexagonrpc.conf
 %{_udevrulesdir}/60-hexagonrpcd.rules
