@@ -13,6 +13,7 @@ source=("libcamera-gaokun-${pkgver}.tar.gz::https://github.com/gaokun3/libcamera
 sha256sums=('SKIP')
 
 build() {
+  export CXXFLAGS="${CXXFLAGS:-} -Wno-error=format-security"
   meson setup build "libcamera-gaokun-${pkgver}-gaokun3" \
     --prefix=/opt/libcamera-gaokun \
     --sysconfdir=/etc \

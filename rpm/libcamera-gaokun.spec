@@ -30,6 +30,7 @@ Development headers and pkg-config files for libcamera-gaokun.
 %autosetup -n libcamera-gaokun-%{version}-gaokun3
 
 %build
+export CXXFLAGS="%{optflags} -Wno-error=format-security"
 meson setup redhat-linux-build . \
   --prefix=/opt/libcamera-gaokun \
   --sysconfdir=/etc \
