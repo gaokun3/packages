@@ -13,8 +13,14 @@ source=("libcamera-gaokun-${pkgver}.tar.gz::https://github.com/gaokun3/libcamera
 sha256sums=('SKIP')
 
 build() {
-  arch-meson "libcamera-gaokun-${pkgver}-gaokun3" build \
-    -Dauto_features=disabled \
+  meson setup build "libcamera-gaokun-${pkgver}-gaokun3" \
+    --prefix=/opt/libcamera-gaokun \
+    --sysconfdir=/etc \
+    --libdir=lib \
+    --libexecdir=libexec \
+    --datadir=share \
+    --buildtype=release \
+    --auto-features=disabled \
     -Dudev=enabled \
     -Dpipelines=qcom-ife,simple,uvcvideo \
     -Dipas=qcom-ife,softisp \
@@ -33,4 +39,12 @@ build() {
 
 package() {
   meson install -C build --destdir "$pkgdir"
+  install -d "${pkgdir}/etc/ld.so.conf.d" "${pkgdir}/etc/profile.d"
+  printf "/opt/libcamera-gaokun/lib\n" > "${pkgdir}/etc/ld.so.conf.d/libcamera-gaokun.conf"
+  cat > "${pkgdir}/etc/profile.d/libcamera-gaokun.sh" <<'EOF'
+case ":$PATH:" in
+  *:/opt/libcamera-gaokun/bin:*) ;;
+  *) export PATH="/opt/libcamera-gaokun/bin:$PATH" ;;
+esac
+EOF
 }

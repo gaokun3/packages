@@ -12,8 +12,12 @@ source=("pipewire-${pkgver}.tar.gz::https://gitlab.freedesktop.org/pipewire/pipe
 sha256sums=('SKIP')
 
 build() {
-  arch-meson "pipewire-${pkgver}" build \
-    -Dauto_features=disabled \
+  export PKG_CONFIG_PATH="/opt/libcamera-gaokun/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  meson setup build "pipewire-${pkgver}" \
+    --prefix=/usr \
+    --libdir=lib \
+    --buildtype=release \
+    --auto-features=disabled \
     -Ddbus=disabled \
     -Dspa-plugins=enabled \
     -Dlibcamera=enabled \

@@ -21,8 +21,12 @@ Huawei MateBook E Go (gaokun3) qcom-ife hardware ISP cameras.
 %autosetup -n pipewire-%{version}
 
 %build
-%meson \
-  -Dauto_features=disabled \
+export PKG_CONFIG_PATH="/opt/libcamera-gaokun/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+meson setup redhat-linux-build . \
+  --prefix=%{_prefix} \
+  --libdir=%{_libdir} \
+  --buildtype=release \
+  --auto-features=disabled \
   -Ddbus=disabled \
   -Dspa-plugins=enabled \
   -Dlibcamera=enabled \
@@ -32,10 +36,10 @@ Huawei MateBook E Go (gaokun3) qcom-ife hardware ISP cameras.
   -Ddocs=disabled \
   -Dinstalled_tests=disabled \
   -Dsession-managers=[]
-ninja -C %{_vpath_builddir} spa/plugins/libcamera/libspa-libcamera.so
+ninja -C redhat-linux-build spa/plugins/libcamera/libspa-libcamera.so
 
 %install
-install -Dm0755 %{_vpath_builddir}/spa/plugins/libcamera/libspa-libcamera.so \
+install -Dm0755 redhat-linux-build/spa/plugins/libcamera/libspa-libcamera.so \
   %{buildroot}%{_libdir}/spa-0.2/libcamera/libspa-libcamera.so
 
 %files

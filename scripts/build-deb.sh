@@ -7,14 +7,8 @@ REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
 DISTRO="${1:-}"
 case "$DISTRO" in
-  ubuntu)
-    CONTAINER="$UBUNTU_CONTAINER"
-    PIPEWIRE_VERSION="$PIPEWIRE_VERSION_UBUNTU"
-    ;;
-  debian)
-    CONTAINER="$DEBIAN_CONTAINER"
-    PIPEWIRE_VERSION="$PIPEWIRE_VERSION_DEBIAN"
-    ;;
+  ubuntu) CONTAINER="$UBUNTU_CONTAINER" ;;
+  debian) CONTAINER="$DEBIAN_CONTAINER" ;;
   *)
     echo "Usage: $0 ubuntu|debian" >&2
     exit 2
@@ -54,7 +48,7 @@ echo "==> Building $DISTRO ARM64 .deb packages via $CONTAINER_RUNTIME ($CONTAINE
   -e LIBCAMERA_VERSION="$LIBCAMERA_VERSION" \
   -e LIBCAMERA_URL="$LIBCAMERA_URL" \
   -e PIPEWIRE_VERSION="$PIPEWIRE_VERSION" \
-  -e PIPEWIRE_URL="${PIPEWIRE_URL_BASE}/${PIPEWIRE_VERSION}/pipewire-${PIPEWIRE_VERSION}.tar.gz" \
+  -e PIPEWIRE_URL="$PIPEWIRE_URL" \
   "$CONTAINER" \
   bash -euo pipefail -c '
 export DEBIAN_FRONTEND=noninteractive
@@ -217,24 +211,36 @@ EOF
 printf "activate-noawait ldconfig\n" > "$STAGE/DEBIAN/triggers"
 dpkg-deb --root-owner-group --build "$STAGE" "/out/libfprint-2-2_${LIBFPRINT_VERSION}-1gaokun1_arm64.deb"
 
-# 5. libcamera-gaokun (0.8.0 with qcom-ife hardware ISP pipeline, co-installable with distro libcamera0.7)
+# 5. libcamera-gaokun (0.8.0 with qcom-ife hardware ISP pipeline, isolated in /opt/libcamera-gaokun)
 echo "==> Building libcamera-gaokun ${LIBCAMERA_VERSION} (qcom-ife)"
 mkdir -p /build/libcamera
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 "$LIBCAMERA_URL" | tar -xz --strip-components=1 -C /build/libcamera
 meson setup /build/libcamera/b /build/libcamera \
-  --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release \
+  --prefix=/opt/libcamera-gaokun --sysconfdir=/etc \
+  --libdir=lib --libexecdir=libexec --datadir=share \
+  --buildtype=release --auto-features=disabled \
+  -Dudev=enabled \
   -Dpipelines=qcom-ife,simple,uvcvideo -Dipas=qcom-ife,softisp \
   -Dcam=enabled -Dv4l2=enabled -Dgstreamer=disabled \
   -Ddocumentation=disabled -Dtest=false -Dlc-compliance=disabled \
-  -Dqcam=disabled -Dpycamera=disabled -Dwerror=false
+  -Dqcam=disabled -Dpycamera=disabled -Dtracing=disabled -Dwerror=false
 meson compile -C /build/libcamera/b
 # Install into build container so PipeWire SPA libcamera plugin builds against 0.8.0.
 meson install -C /build/libcamera/b
+printf "/opt/libcamera-gaokun/lib\n" > /etc/ld.so.conf.d/libcamera-gaokun.conf
 ldconfig
 STAGE=/build/stage-libcamera
 rm -rf "$STAGE"
 DESTDIR="$STAGE" meson install -C /build/libcamera/b
-rm -rf "$STAGE/usr/include" "$STAGE/usr/lib/aarch64-linux-gnu/pkgconfig"
+rm -rf "$STAGE/opt/libcamera-gaokun/include" "$STAGE/opt/libcamera-gaokun/lib/pkgconfig"
+install -d "$STAGE/etc/ld.so.conf.d" "$STAGE/etc/profile.d"
+printf "/opt/libcamera-gaokun/lib\n" > "$STAGE/etc/ld.so.conf.d/libcamera-gaokun.conf"
+cat > "$STAGE/etc/profile.d/libcamera-gaokun.sh" <<EOF
+case ":\$PATH:" in
+  *:/opt/libcamera-gaokun/bin:*) ;;
+  *) export PATH="/opt/libcamera-gaokun/bin:\$PATH" ;;
+esac
+EOF
 DEPS="$(calc_shlibs "$STAGE")"
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
@@ -254,9 +260,10 @@ dpkg-deb --root-owner-group --build "$STAGE" "/out/libcamera-gaokun_${LIBCAMERA_
 echo "==> Building libspa-0.2-libcamera ${PIPEWIRE_VERSION} (linked to libcamera 0.8.0)"
 mkdir -p /build/pipewire
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 "$PIPEWIRE_URL" | tar -xz --strip-components=1 -C /build/pipewire
+PKG_CONFIG_PATH="/opt/libcamera-gaokun/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
 meson setup /build/pipewire/b /build/pipewire \
   --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release \
-  -Dauto_features=disabled -Ddbus=disabled -Dspa-plugins=enabled -Dlibcamera=enabled \
+  --auto-features=disabled -Ddbus=disabled -Dspa-plugins=enabled -Dlibcamera=enabled \
   -Dtests=disabled -Dexamples=disabled -Dman=disabled -Ddocs=disabled \
   -Dinstalled_tests=disabled -Dsession-managers=[]
 ninja -C /build/pipewire/b spa/plugins/libcamera/libspa-libcamera.so

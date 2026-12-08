@@ -30,8 +30,14 @@ Development headers and pkg-config files for libcamera-gaokun.
 %autosetup -n libcamera-gaokun-%{version}-gaokun3
 
 %build
-%meson \
-  -Dauto_features=disabled \
+meson setup redhat-linux-build . \
+  --prefix=/opt/libcamera-gaokun \
+  --sysconfdir=/etc \
+  --libdir=lib \
+  --libexecdir=libexec \
+  --datadir=share \
+  --buildtype=release \
+  --auto-features=disabled \
   -Dudev=enabled \
   -Dpipelines=qcom-ife,simple,uvcvideo \
   -Dipas=qcom-ife,softisp \
@@ -45,23 +51,36 @@ Development headers and pkg-config files for libcamera-gaokun.
   -Dpycamera=disabled \
   -Dtracing=disabled \
   -Dwerror=false
-%meson_build
+meson compile -C redhat-linux-build
 
 %install
-%meson_install
+DESTDIR=%{buildroot} meson install -C redhat-linux-build
+install -d %{buildroot}/etc/ld.so.conf.d %{buildroot}/etc/profile.d
+printf "/opt/libcamera-gaokun/lib\n" > %{buildroot}/etc/ld.so.conf.d/libcamera-gaokun.conf
+cat > %{buildroot}/etc/profile.d/libcamera-gaokun.sh <<'EOF'
+case ":$PATH:" in
+  *:/opt/libcamera-gaokun/bin:*) ;;
+  *) export PATH="/opt/libcamera-gaokun/bin:$PATH" ;;
+esac
+EOF
+
+%post -p /sbin/ldconfig
+%postun -p /sbin/ldconfig
 
 %files
-%{_bindir}/cam
-%{_bindir}/libcamerify
-%{_libdir}/libcamera.so.*
-%{_libdir}/libcamera-base.so.*
-%{_libdir}/v4l2-compat.so
-%{_libdir}/libcamera/
-%{_libexecdir}/libcamera/
-%{_datadir}/libcamera/
+/opt/libcamera-gaokun/bin/cam
+/opt/libcamera-gaokun/bin/libcamerify
+/opt/libcamera-gaokun/lib/libcamera.so.*
+/opt/libcamera-gaokun/lib/libcamera-base.so.*
+/opt/libcamera-gaokun/lib/v4l2-compat.so
+/opt/libcamera-gaokun/lib/libcamera/
+/opt/libcamera-gaokun/libexec/libcamera/
+/opt/libcamera-gaokun/share/libcamera/
+/etc/ld.so.conf.d/libcamera-gaokun.conf
+/etc/profile.d/libcamera-gaokun.sh
 
 %files devel
-%{_includedir}/libcamera/
-%{_libdir}/libcamera.so
-%{_libdir}/libcamera-base.so
-%{_libdir}/pkgconfig/libcamera*.pc
+/opt/libcamera-gaokun/include/libcamera/
+/opt/libcamera-gaokun/lib/libcamera.so
+/opt/libcamera-gaokun/lib/libcamera-base.so
+/opt/libcamera-gaokun/lib/pkgconfig/libcamera*.pc
