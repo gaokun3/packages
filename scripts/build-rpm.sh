@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../packages.env
+. "$REPO_DIR/packages.env"
+
+if [[ -z "${CONTAINER_RUNTIME:-}" ]]; then
+  if command -v docker >/dev/null 2>&1; then
+    CONTAINER_RUNTIME="docker"
+  elif command -v podman >/dev/null 2>&1; then
+    CONTAINER_RUNTIME="podman"
+  else
+    echo "Building Fedora packages requires docker or podman." >&2
+    exit 1
+  fi
+fi
+
+WORKDIR="${WORKDIR:-$REPO_DIR/out}"
+OUT_DIR="$WORKDIR/fedora"
+mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd -- "$OUT_DIR" && pwd)"
+
+echo "==> Building Fedora 45 ARM64 .rpm packages via $CONTAINER_RUNTIME ($FEDORA_CONTAINER)"
+
+"$CONTAINER_RUNTIME" run --rm \
+  -v "$REPO_DIR:/repo:ro" \
+  -v "$OUT_DIR:/out" \
+  -e PD_MAPPER_VERSION="$PD_MAPPER_VERSION" \
+  -e PD_MAPPER_URL="$PD_MAPPER_URL" \
+  -e HEXAGONRPC_VERSION="$HEXAGONRPC_VERSION" \
+  -e HEXAGONRPC_URL="$HEXAGONRPC_URL" \
+  -e LIBSSC_VERSION="$LIBSSC_VERSION" \
+  -e LIBSSC_URL="$LIBSSC_URL" \
+  -e IIO_SENSOR_PROXY_VERSION="$IIO_SENSOR_PROXY_VERSION" \
+  -e IIO_SENSOR_PROXY_URL="$IIO_SENSOR_PROXY_URL" \
+  -e LIBFPRINT_VERSION="$LIBFPRINT_VERSION" \
+  -e LIBFPRINT_URL="$LIBFPRINT_URL" \
+  "$FEDORA_CONTAINER" \
+  bash -euo pipefail -c '
+dnf5 -y install \
+  rpm-build gcc gcc-c++ make meson ninja-build pkgconf-pkg-config curl patch \
+  systemd-rpm-macros qrtr-devel xz-devel glib2-devel libgudev-devel libgusb-devel \
+  openssl-devel pixman-devel nss-devel protobuf-c-devel libqmi-devel \
+  libqrtr-glib-devel polkit-devel
+
+TOP=/root/rpmbuild
+mkdir -p "$TOP/SOURCES" "$TOP/SPECS" "$TOP/RPMS"
+
+curl -fsSL -o "$TOP/SOURCES/pd-mapper-${PD_MAPPER_VERSION}.tar.gz" "$PD_MAPPER_URL"
+curl -fsSL -o "$TOP/SOURCES/hexagonrpc-${HEXAGONRPC_VERSION}.tar.gz" "$HEXAGONRPC_URL"
+curl -fsSL -o "$TOP/SOURCES/libssc-${LIBSSC_VERSION}.tar.gz" "$LIBSSC_URL"
+curl -fsSL -o "$TOP/SOURCES/iio-sensor-proxy-${IIO_SENSOR_PROXY_VERSION}.tar.gz" "$IIO_SENSOR_PROXY_URL"
+curl -fsSL -o "$TOP/SOURCES/libfprint-gaokun-${LIBFPRINT_VERSION}.tar.gz" "$LIBFPRINT_URL"
+
+cp /repo/patches/hexagonrpc/0001-hexagonfs-strip-cr.patch "$TOP/SOURCES/"
+cp /repo/patches/libssc/0001-gaokun3-continuous-ambient-light-and-retry.patch "$TOP/SOURCES/"
+cp /repo/files/hexagonrpc/* "$TOP/SOURCES/"
+cp /repo/rpm/*.spec "$TOP/SPECS/"
+
+rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/pd-mapper.spec"
+rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/hexagonrpc.spec"
+rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/libssc.spec"
+
+# Install libssc + libssc-devel into build container so iio-sensor-proxy builds against it.
+dnf5 -y install "$TOP/RPMS/aarch64/libssc-"*.rpm
+
+rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/iio-sensor-proxy.spec"
+rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/libfprint.spec"
+
+rm -f /out/*.rpm
+for rpm in "$TOP"/RPMS/aarch64/*.rpm; do
+  case "$(basename "$rpm")" in
+    *-debuginfo-*|*-debugsource-*|libssc-devel-*) continue ;;
+    *) cp "$rpm" /out/ ;;
+  esac
+done
+'
+
+(
+  cd "$OUT_DIR"
+  sha256sum ./*.rpm > SHA256SUMS
+)
+echo "==> Built Fedora packages:"
+ls -lh "$OUT_DIR"

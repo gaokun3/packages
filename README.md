@@ -1,0 +1,25 @@
+# gaokun3/packages
+
+Native ARM64 userspace packages for Huawei MateBook E Go (Gaokun3 / SC8280XP) across Ubuntu 26.04, Debian 14 (`forky`), Fedora 45, and Arch Linux ARM.
+
+## Included Packages
+
+- **Sensors (SLPI / SSC)**:
+  - `qrtr` (Arch ARM): Qualcomm IPC Router library and tools (`v1.2`).
+  - `pd-mapper` (Fedora 45, Arch ARM): Qualcomm Protection Domain mapper (`v1.2`).
+  - `hexagonrpc` / `hexagonrpcd` (all 4 distros): `v0.5.0` patched to strip trailing `\r` from Windows-built SLPI FastRPC paths, with unified `hexagonrpcd.service`, `sysusers.d`, and udev rules.
+  - `libssc` / `libssc2` (all 4 distros): `v0.4.4` patched to select the continuous `ambient_light` (TCS3701) SUID instead of the crashing DRI SUID and to wait for SLPI sensor registration after `registry` appears.
+  - `iio-sensor-proxy` (Ubuntu 26.04, Fedora 45): `3.9` built with `-Dssc-support=enabled` against patched `libssc` (Debian 14 and Arch ARM official `iio-sensor-proxy 3.9` already link `libssc`).
+- **Fingerprint**:
+  - `libfprint` / `libfprint-2-2` (all 4 distros): Built from `gaokun3/libfprint-gaokun` (`v1.94.10-gaokun3`) with the `gaokun3_fpcmd` Goodix GDIX5125 driver.
+
+## Usage
+
+```bash
+./build.sh ubuntu
+./build.sh debian
+./build.sh fedora
+sudo ./build.sh arch
+```
+
+Outputs are written to `out/<distro>/` along with `SHA256SUMS`. GitHub Actions (`.github/workflows/build-packages.yml`) builds all four targets on `ubuntu-26.04-arm` and optionally publishes per-distro tarballs (`gaokun3-packages-<distro>-arm64.tar.gz`) + `SHA256SUMS` to a GitHub Release.

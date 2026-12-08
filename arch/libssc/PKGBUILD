@@ -1,0 +1,30 @@
+pkgname=libssc
+epoch=1
+pkgver=0.4.4
+pkgrel=1
+pkgdesc='Qualcomm Sensor Core library (with Gaokun3 TCS3701/SLPI patch)'
+arch=('aarch64')
+url='https://codeberg.org/DylanVanAssche/libssc'
+license=('GPL-3.0-or-later')
+depends=('glib2' 'protobuf-c' 'libqmi' 'libqrtr-glib')
+makedepends=('meson' 'ninja' 'pkgconf')
+provides=('libssc.so=2-64')
+source=(
+  "libssc-${pkgver}.tar.gz::https://codeberg.org/DylanVanAssche/libssc/archive/v${pkgver}.tar.gz"
+  "0001-gaokun3-continuous-ambient-light-and-retry.patch"
+)
+sha256sums=('SKIP' 'SKIP')
+
+prepare() {
+  cd libssc
+  patch -p1 < "${srcdir}/0001-gaokun3-continuous-ambient-light-and-retry.patch"
+}
+
+build() {
+  arch-meson libssc build
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+}

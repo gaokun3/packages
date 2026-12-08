@@ -1,0 +1,35 @@
+pkgname=hexagonrpc
+pkgver=0.5.0
+pkgrel=1
+pkgdesc='Hexagon DSP FastRPC file server (with Gaokun3 CR-strip patch)'
+arch=('aarch64')
+url='https://github.com/linux-msm/hexagonrpc'
+license=('GPL-3.0-or-later' 'LGPL-3.0-or-later')
+depends=('glibc')
+makedepends=('meson' 'ninja')
+source=(
+  "hexagonrpc-${pkgver}.tar.gz::https://github.com/linux-msm/hexagonrpc/archive/refs/tags/v${pkgver}.tar.gz"
+  "0001-hexagonfs-strip-cr.patch"
+  "hexagonrpcd.service"
+  "hexagonrpc.sysusers"
+  "60-hexagonrpcd.rules"
+)
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+prepare() {
+  cd "hexagonrpc-${pkgver}"
+  patch -p1 < "${srcdir}/0001-hexagonfs-strip-cr.patch"
+}
+
+build() {
+  arch-meson "hexagonrpc-${pkgver}" build
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  rm -rf "${pkgdir}/usr/lib/systemd/system/hexagonrpcd-"*.service
+  install -Dm0644 "${srcdir}/hexagonrpcd.service" "${pkgdir}/usr/lib/systemd/system/hexagonrpcd.service"
+  install -Dm0644 "${srcdir}/hexagonrpc.sysusers" "${pkgdir}/usr/lib/sysusers.d/hexagonrpc.conf"
+  install -Dm0644 "${srcdir}/60-hexagonrpcd.rules" "${pkgdir}/usr/lib/udev/rules.d/60-hexagonrpcd.rules"
+}

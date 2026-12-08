@@ -1,0 +1,21 @@
+pkgname=pd-mapper
+pkgver=1.2
+pkgrel=1
+pkgdesc='Qualcomm Protection Domain mapper service'
+arch=('aarch64')
+url='https://github.com/linux-msm/pd-mapper'
+license=('BSD-3-Clause')
+depends=('glibc' 'qrtr' 'xz')
+makedepends=('gcc' 'make')
+source=("pd-mapper-${pkgver}.tar.gz::https://github.com/linux-msm/pd-mapper/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "pd-mapper-${pkgver}"
+  make prefix=/usr
+}
+
+package() {
+  cd "pd-mapper-${pkgver}"
+  make prefix=/usr DESTDIR="$pkgdir" install
+}

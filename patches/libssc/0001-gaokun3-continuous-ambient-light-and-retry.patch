@@ -1,0 +1,147 @@
+From: cool <bilibili@att.net>
+Subject: [PATCH] sensor: prefer continuous ambient_light SUID and retry SLPI settling
+
+On Huawei MateBook E Go (SC8280XP / gaokun3):
+1. The TCS3701 ambient_light sensor registers two SUIDs: the default
+   on-change (DRI) SUID triggers an SLPI SNS_ASSERT(req_found) crash
+   when enabled, whereas the continuous SUID works properly. Request all
+   SUIDs for ambient_light and skip on-change candidates when another
+   candidate SUID is available.
+2. The SSC 'registry' sensor becomes available ~20s before physical
+   sensors ('accel', 'ambient_light') finish registering on SLPI. Retry
+   SUID discovery for those sensors up to 30 times before giving up.
+---
+ src/libssc-sensor.c | 68 ++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 64 insertions(+), 4 deletions(-)
+
+diff --git a/src/libssc-sensor.c b/src/libssc-sensor.c
+index 8e1a2b1..c94f8a2 100644
+--- a/src/libssc-sensor.c
++++ b/src/libssc-sensor.c
+@@ -22,6 +22,7 @@
+ #include "libssc-sensor.h"
+ 
+ #define MAX_RETRIES 100
++#define MAX_SENSOR_RETRIES 30
+ 
+ enum {
+ 	PROP_NAME = 1,
+@@ -42,6 +43,11 @@ typedef struct {
+ 	SSCSensor *sensor;
+ } ReportReceivedContext;
+ 
++typedef struct {
++	guint64 high;
++	guint64 low;
++} CandidateUid;
++
+ typedef struct _SSCSensorPrivate {
+ 	guint64 uid_low;
+ 	guint64 uid_high;
+@@ -57,6 +63,9 @@ typedef struct _SSCSensorPrivate {
+ 	gboolean attr_populated;
+ 	gboolean service_available;
+ 	guint service_retries;
++	guint sensor_retries;
++	GArray *candidate_uids;
++	guint candidate_idx;
+ } SSCSensorPrivate;
+ 
+ static void async_initable_iface_init (GAsyncInitableIface *iface);
+@@ -338,10 +347,20 @@ report_received (SSCClient *self, guint32 msg_id, guint64 uid_high, guint64 uid_
+ 			return;
+ 		}
+ 
+-		/* Only default sensor for data type is reported */
+ 		if (suid_msg != NULL && suid_msg->n_uid > 0) {
+-			priv->uid_high = suid_msg->uid[0]->high;
+-			priv->uid_low = suid_msg->uid[0]->low;
++			g_clear_pointer (&priv->candidate_uids, g_array_unref);
++			priv->candidate_uids = g_array_sized_new (FALSE, FALSE, sizeof (CandidateUid), suid_msg->n_uid);
++			for (gsize i = 0; i < suid_msg->n_uid; i++) {
++				CandidateUid cand = {
++					.high = suid_msg->uid[i]->high,
++					.low = suid_msg->uid[i]->low,
++				};
++				g_array_append_val (priv->candidate_uids, cand);
++			}
++			priv->candidate_idx = 0;
++			CandidateUid first = g_array_index (priv->candidate_uids, CandidateUid, 0);
++			priv->uid_high = first.high;
++			priv->uid_low = first.low;
+ 
+ 			g_debug ("Discovered '%s' sensor (%" G_GUINT64_FORMAT " %" G_GUINT64_FORMAT ")", priv->data_type, priv->uid_high, priv->uid_low);
+ 			ssc_suid_response__free_unpacked (suid_msg, NULL);
+@@ -352,6 +371,16 @@ report_received (SSCClient *self, guint32 msg_id, guint64 uid_high, guint64 uid_
+ 			return;
+ 		/* No sensor available for specified data type, complete task */
+ 		} else {
++			if ((g_strcmp0 (priv->data_type, "accel") == 0 ||
++			     g_strcmp0 (priv->data_type, "ambient_light") == 0) &&
++			    priv->sensor_retries < MAX_SENSOR_RETRIES) {
++				priv->sensor_retries++;
++				ssc_suid_response__free_unpacked (suid_msg, NULL);
++				g_usleep (1 * G_USEC_PER_SEC);
++				g_debug ("'%s' sensor not yet registered, retrying... (%u/%d)", priv->data_type, priv->sensor_retries, MAX_SENSOR_RETRIES);
++				discover (ctx->sensor, ctx->task);
++				return;
++			}
+ 			g_debug ("No '%s' sensor available", priv->data_type);
+ 			ssc_suid_response__free_unpacked (suid_msg, NULL);
+ 
+@@ -435,6 +464,25 @@ report_received (SSCClient *self, guint32 msg_id, guint64 uid_high, guint64 uid_
+ 		} else
+ 			g_debug ("  mount-matrix: undefined");
+ 
++		/* Prefer continuous ambient_light provider over on-change (DRI) when
++		 * multiple SUIDs exist (e.g. TCS3701 on SC8280XP/gaokun3). */
++		if (g_strcmp0 (priv->data_type, "ambient_light") == 0 &&
++		    priv->stream_type == SSC_STREAM_TYPE_ON_CHANGE &&
++		    priv->candidate_uids != NULL &&
++		    priv->candidate_idx + 1 < priv->candidate_uids->len) {
++			CandidateUid next = g_array_index (priv->candidate_uids, CandidateUid, ++priv->candidate_idx);
++			g_debug ("Skipping on-change ambient_light SUID, trying candidate %u/%u",
++				 priv->candidate_idx + 1, priv->candidate_uids->len);
++			g_clear_pointer (&priv->name, g_free);
++			g_clear_pointer (&priv->vendor, g_free);
++			priv->available = FALSE;
++			priv->sample_rate = 0.0;
++			priv->stream_type = 0;
++			priv->uid_high = next.high;
++			priv->uid_low = next.low;
++			ssc_attr_response__free_unpacked (attr_msg, NULL);
++			attribute (ctx->sensor, ctx->task);
++			return;
++		}
++
+ 		/* Sensor initialized, complete task and stop listening */
+ 		if (ctx->task) {
+ 			g_signal_handler_disconnect (self, priv->report_id);
+@@ -577,7 +625,7 @@ discover (SSCSensor *self, GTask *task)
+ 	msg.has_enable_updates = true;
+ 	msg.enable_updates = false;
+ 	msg.has_only_default_values = true;
+-	msg.only_default_values = true;
++	msg.only_default_values = g_strcmp0 (priv->data_type, "ambient_light") != 0;
+ 
+ 	buf = g_array_new (FALSE, FALSE, 1);
+ 	g_array_set_size (buf, ssc_suid_request__get_packed_size (&msg));
+@@ -676,6 +724,7 @@ client_ready (SSCClient *client, GAsyncResult *result, gpointer user_data)
+ 	/* Wait for sensor service before discovering sensor */
+ 	priv->service_available = FALSE;
+ 	priv->service_retries = 0;
++	priv->sensor_retries = 0;
+ 	wait_for_sensor_service (self, task);
+ }
+ 
+@@ -780,6 +829,17 @@ sensor_dispose (GObject *object)
+ 	if (priv->data_type)
+ 		g_free (priv->data_type);
+ 
++	priv->name = NULL;
++	priv->vendor = NULL;
++	priv->data_type = NULL;
++	g_clear_pointer (&priv->candidate_uids, g_array_unref);
+ 	g_clear_object (&priv->client);
+ }
+ 

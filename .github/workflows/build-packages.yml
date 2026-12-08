@@ -1,0 +1,79 @@
+name: Build Gaokun3 Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional GitHub Release tag to publish (e.g. v2026.12.08); leave empty for artifact-only run
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu, debian, fedora, arch]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl tar libarchive-tools
+          if [ "${{ matrix.distro }}" != "arch" ] && ! command -v docker >/dev/null 2>&1 && ! command -v podman >/dev/null 2>&1; then
+            sudo apt-get install -y podman
+          fi
+
+      - name: Build ${{ matrix.distro }} packages
+        run: |
+          if [ "${{ matrix.distro }}" = "arch" ]; then
+            sudo ./build.sh arch
+          else
+            ./build.sh "${{ matrix.distro }}"
+          fi
+
+      - name: Upload ${{ matrix.distro }} packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.distro }}
+          path: out/${{ matrix.distro }}/*
+
+  release:
+    needs: build
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-26.04-arm
+    steps:
+      - name: Download all package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Pack per-distro tarballs and SHA256SUMS
+        run: |
+          mkdir -p release
+          for d in ubuntu debian fedora arch; do
+            tar -czf "release/gaokun3-packages-${d}-arm64.tar.gz" -C "dist/packages-${d}" .
+          done
+          (cd release && sha256sum ./*.tar.gz > SHA256SUMS)
+          ls -lh release/
+          cat release/SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* \
+              --title "Gaokun3 Userspace Packages ${TAG}" \
+              --notes "Native ARM64 userspace packages (sensors & fingerprint) for Ubuntu 26.04, Debian 14, Fedora 45, and Arch Linux ARM."
+          fi

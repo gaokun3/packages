@@ -1,0 +1,20 @@
+pkgname=qrtr
+pkgver=1.2
+pkgrel=1
+pkgdesc='Qualcomm IPC Router (QRTR) library and tools'
+arch=('aarch64')
+url='https://github.com/linux-msm/qrtr'
+license=('BSD-3-Clause')
+depends=('glibc')
+makedepends=('meson' 'ninja')
+source=("qrtr-${pkgver}.tar.gz::https://github.com/linux-msm/qrtr/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  arch-meson "qrtr-${pkgver}" build
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+}
