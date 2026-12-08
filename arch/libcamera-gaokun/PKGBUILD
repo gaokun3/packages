@@ -14,6 +14,8 @@ sha256sums=('SKIP')
 
 build() {
   arch-meson "libcamera-gaokun-${pkgver}-gaokun3" build \
+    -Dauto_features=disabled \
+    -Dudev=enabled \
     -Dpipelines=qcom-ife,simple,uvcvideo \
     -Dipas=qcom-ife,softisp \
     -Dcam=enabled \
@@ -24,6 +26,7 @@ build() {
     -Dlc-compliance=disabled \
     -Dqcam=disabled \
     -Dpycamera=disabled \
+    -Dtracing=disabled \
     -Dwerror=false
   meson compile -C build
 }

@@ -23,6 +23,7 @@ Huawei MateBook E Go (gaokun3) qcom-ife hardware ISP cameras.
 %build
 %meson \
   -Dauto_features=disabled \
+  -Ddbus=disabled \
   -Dspa-plugins=enabled \
   -Dlibcamera=enabled \
   -Dtests=disabled \

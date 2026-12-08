@@ -256,7 +256,7 @@ mkdir -p /build/pipewire
 curl -fsSL --connect-timeout 15 --max-time 180 --retry 3 "$PIPEWIRE_URL" | tar -xz --strip-components=1 -C /build/pipewire
 meson setup /build/pipewire/b /build/pipewire \
   --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release \
-  -Dauto_features=disabled -Dspa-plugins=enabled -Dlibcamera=enabled \
+  -Dauto_features=disabled -Ddbus=disabled -Dspa-plugins=enabled -Dlibcamera=enabled \
   -Dtests=disabled -Dexamples=disabled -Dman=disabled -Ddocs=disabled \
   -Dinstalled_tests=disabled -Dsession-managers=[]
 ninja -C /build/pipewire/b spa/plugins/libcamera/libspa-libcamera.so

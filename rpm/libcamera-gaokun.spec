@@ -31,6 +31,8 @@ Development headers and pkg-config files for libcamera-gaokun.
 
 %build
 %meson \
+  -Dauto_features=disabled \
+  -Dudev=enabled \
   -Dpipelines=qcom-ife,simple,uvcvideo \
   -Dipas=qcom-ife,softisp \
   -Dcam=enabled \
@@ -41,6 +43,7 @@ Development headers and pkg-config files for libcamera-gaokun.
   -Dlc-compliance=disabled \
   -Dqcam=disabled \
   -Dpycamera=disabled \
+  -Dtracing=disabled \
   -Dwerror=false
 %meson_build
 

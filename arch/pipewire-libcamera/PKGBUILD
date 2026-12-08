@@ -14,6 +14,7 @@ sha256sums=('SKIP')
 build() {
   arch-meson "pipewire-${pkgver}" build \
     -Dauto_features=disabled \
+    -Ddbus=disabled \
     -Dspa-plugins=enabled \
     -Dlibcamera=enabled \
     -Dtests=disabled \
