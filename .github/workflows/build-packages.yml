@@ -21,7 +21,7 @@ jobs:
         distro: [ubuntu, debian, fedora, arch]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install host dependencies
         run: |
@@ -40,7 +40,7 @@ jobs:
           fi
 
       - name: Upload ${{ matrix.distro }} packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.distro }}
           path: out/${{ matrix.distro }}/*
@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-26.04-arm
     steps:
       - name: Download all package artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
 
