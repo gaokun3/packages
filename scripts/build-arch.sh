@@ -116,8 +116,10 @@ build_pkg() {
   chown -R builder:builder "$dir"
   su - builder -c "cd \"$dir\" && makepkg -f --noconfirm"
   for pkg in "$dir"/*.pkg.tar.zst; do
-    [[ "$(basename "$pkg")" == *-debug-* ]] && continue
-    cp "$pkg" /out/
+    base="$(basename "$pkg")"
+    [[ "$base" == *-debug-* ]] && continue
+    # Replace epoch colon with underscore for artifact/filesystem portability (pacman reads .PKGINFO).
+    cp "$pkg" "/out/${base//:/_}"
     if [[ "$install_after" == "yes" ]]; then
       pacman -U --noconfirm "$pkg"
     fi

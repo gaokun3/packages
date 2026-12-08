@@ -34,3 +34,4 @@ rm -rf %{buildroot}%{_includedir} %{buildroot}%{_libdir}/pkgconfig
 
 %files
 %{_libdir}/libfprint-2.so*
+%{_datadir}/metainfo/org.freedesktop.libfprint.metainfo.xml
