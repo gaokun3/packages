@@ -10,7 +10,7 @@ depends=('glib2' 'protobuf-c' 'libqmi' 'libqrtr-glib')
 makedepends=('meson' 'ninja' 'pkgconf')
 provides=('libssc.so=2-64')
 source=(
-  "libssc-${pkgver}.tar.gz::https://codeberg.org/DylanVanAssche/libssc/archive/v${pkgver}.tar.gz"
+  "libssc-${pkgver}.tar.gz::https://deb.debian.org/debian/pool/main/libs/libssc/libssc_${pkgver}.orig.tar.gz"
   "0001-gaokun3-continuous-ambient-light-and-retry.patch"
 )
 sha256sums=('SKIP' 'SKIP')

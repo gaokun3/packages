@@ -47,11 +47,11 @@ dnf5 -y install \
 TOP=/root/rpmbuild
 mkdir -p "$TOP/SOURCES" "$TOP/SPECS" "$TOP/RPMS"
 
-curl -fsSL -o "$TOP/SOURCES/pd-mapper-${PD_MAPPER_VERSION}.tar.gz" "$PD_MAPPER_URL"
-curl -fsSL -o "$TOP/SOURCES/hexagonrpc-${HEXAGONRPC_VERSION}.tar.gz" "$HEXAGONRPC_URL"
-curl -fsSL -o "$TOP/SOURCES/libssc-${LIBSSC_VERSION}.tar.gz" "$LIBSSC_URL"
-curl -fsSL -o "$TOP/SOURCES/iio-sensor-proxy-${IIO_SENSOR_PROXY_VERSION}.tar.gz" "$IIO_SENSOR_PROXY_URL"
-curl -fsSL -o "$TOP/SOURCES/libfprint-gaokun-${LIBFPRINT_VERSION}.tar.gz" "$LIBFPRINT_URL"
+curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/pd-mapper-${PD_MAPPER_VERSION}.tar.gz" "$PD_MAPPER_URL"
+curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/hexagonrpc-${HEXAGONRPC_VERSION}.tar.gz" "$HEXAGONRPC_URL"
+curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/libssc-${LIBSSC_VERSION}.tar.gz" "$LIBSSC_URL"
+curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/iio-sensor-proxy-${IIO_SENSOR_PROXY_VERSION}.tar.gz" "$IIO_SENSOR_PROXY_URL"
+curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 -o "$TOP/SOURCES/libfprint-gaokun-${LIBFPRINT_VERSION}.tar.gz" "$LIBFPRINT_URL"
 
 cp /repo/patches/hexagonrpc/0001-hexagonfs-strip-cr.patch "$TOP/SOURCES/"
 cp /repo/patches/libssc/0001-gaokun3-continuous-ambient-light-and-retry.patch "$TOP/SOURCES/"

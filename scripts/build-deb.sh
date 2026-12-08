@@ -83,7 +83,7 @@ calc_shlibs() {
 # 1. hexagonrpcd (patched to strip trailing CR on Windows-built SLPI paths)
 echo "==> Building hexagonrpcd ${HEXAGONRPC_VERSION}"
 mkdir -p /build/hexagonrpc
-curl -fsSL "$HEXAGONRPC_URL" | tar -xz --strip-components=1 -C /build/hexagonrpc
+curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 "$HEXAGONRPC_URL" | tar -xz --strip-components=1 -C /build/hexagonrpc
 patch -d /build/hexagonrpc -p1 < /repo/patches/hexagonrpc/0001-hexagonfs-strip-cr.patch
 meson setup /build/hexagonrpc/b /build/hexagonrpc \
   --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release
@@ -92,6 +92,7 @@ STAGE=/build/stage-hexagonrpcd
 rm -rf "$STAGE"
 DESTDIR="$STAGE" meson install -C /build/hexagonrpc/b
 rm -rf "$STAGE/usr/include" "$STAGE/usr/lib/aarch64-linux-gnu/pkgconfig" \
+  "$STAGE/usr/lib/aarch64-linux-gnu/systemd" \
   "$STAGE/usr/lib/systemd/system/hexagonrpcd-"*.service
 install -Dm0644 /repo/files/hexagonrpc/hexagonrpcd.service "$STAGE/usr/lib/systemd/system/hexagonrpcd.service"
 install -Dm0644 /repo/files/hexagonrpc/hexagonrpc.sysusers "$STAGE/usr/lib/sysusers.d/hexagonrpc.conf"
@@ -117,7 +118,7 @@ dpkg-deb --root-owner-group --build "$STAGE" "/out/hexagonrpcd_${HEXAGONRPC_VERS
 # 2. libssc2 (patched for Gaokun3 continuous ambient_light SUID and SLPI settling retry)
 echo "==> Building libssc2 ${LIBSSC_VERSION}"
 mkdir -p /build/libssc
-curl -fsSL "$LIBSSC_URL" | tar -xz --strip-components=1 -C /build/libssc
+curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 "$LIBSSC_URL" | tar -xz --strip-components=1 -C /build/libssc
 patch -d /build/libssc -p1 < /repo/patches/libssc/0001-gaokun3-continuous-ambient-light-and-retry.patch
 meson setup /build/libssc/b /build/libssc \
   --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release
@@ -149,7 +150,7 @@ dpkg-deb --root-owner-group --build "$STAGE" "/out/libssc2_${LIBSSC_VERSION}-1ga
 if [[ "$DISTRO" == "ubuntu" ]]; then
   echo "==> Building iio-sensor-proxy ${IIO_SENSOR_PROXY_VERSION} (with libssc)"
   mkdir -p /build/iio-sensor-proxy
-  curl -fsSL "$IIO_SENSOR_PROXY_URL" | tar -xz --strip-components=1 -C /build/iio-sensor-proxy
+  curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 "$IIO_SENSOR_PROXY_URL" | tar -xz --strip-components=1 -C /build/iio-sensor-proxy
   meson setup /build/iio-sensor-proxy/b /build/iio-sensor-proxy \
     --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release \
     -Dssc-support=enabled -Dtests=false -Dgtk-tests=false -Dgtk_doc=false
@@ -176,7 +177,7 @@ fi
 # 4. libfprint-2-2 (gaokun3_fpcmd Goodix GDIX5125 driver)
 echo "==> Building libfprint-2-2 ${LIBFPRINT_VERSION} (gaokun3_fpcmd)"
 mkdir -p /build/libfprint
-curl -fsSL "$LIBFPRINT_URL" | tar -xz --strip-components=1 -C /build/libfprint
+curl -fsSL --connect-timeout 15 --max-time 120 --retry 3 "$LIBFPRINT_URL" | tar -xz --strip-components=1 -C /build/libfprint
 meson setup /build/libfprint/b /build/libfprint \
   --prefix=/usr --libdir=lib/aarch64-linux-gnu --buildtype=release \
   -Ddrivers=gaokun3_fpcmd -Dintrospection=false -Ddoc=false \

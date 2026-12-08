@@ -26,6 +26,7 @@ stripping for Huawei MateBook E Go (gaokun3).
 %install
 %meson_install
 rm -rf %{buildroot}%{_includedir} %{buildroot}%{_libdir}/pkgconfig \
+  %{buildroot}%{_libdir}/systemd \
   %{buildroot}%{_unitdir}/hexagonrpcd-*.service
 install -Dm0644 %{SOURCE1} %{buildroot}%{_unitdir}/hexagonrpcd.service
 install -Dm0644 %{SOURCE2} %{buildroot}%{_sysusersdir}/hexagonrpc.conf
