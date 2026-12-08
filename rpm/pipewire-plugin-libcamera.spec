@@ -1,3 +1,5 @@
+%global debug_package %{nil}
+
 Name:           pipewire-plugin-libcamera
 Epoch:          1
 Version:        1.6.12

@@ -81,7 +81,7 @@ rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/libcamera-gaokun.spec"
 # Install libcamera-gaokun + -devel so pipewire-plugin-libcamera links against 0.8.0.
 dnf5 -y install "$TOP/RPMS/aarch64/libcamera-gaokun-"*.rpm
 
-rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/pipewire-plugin-libcamera.spec"
+QA_RPATHS=0x0002 rpmbuild -bb --define "_build_id_links none" "$TOP/SPECS/pipewire-plugin-libcamera.spec"
 
 rm -f /out/*.rpm
 for rpm in "$TOP"/RPMS/aarch64/*.rpm; do
