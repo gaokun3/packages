@@ -1,0 +1,14 @@
+pkgname=gaokun3-sensors-config
+pkgver=$(<VERSION)
+pkgrel=1
+pkgdesc='Board configuration for Gaokun3 SSC sensors'
+url='https://github.com/gaokun3/packages'
+arch=('any')
+license=('LicenseRef-Gaokun3-Board-Configuration')
+depends=('hexagonrpc' 'iio-sensor-proxy')
+source=('gaokun3-sensors-config.tar.gz')
+sha256sums=('SKIP') # The inputs are verified before staging by build-sensors-config.sh.
+
+package() {
+  cp -a "$srcdir/usr" "$pkgdir/"
+}

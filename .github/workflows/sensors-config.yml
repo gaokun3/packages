@@ -1,0 +1,65 @@
+name: Publish Gaokun3 sensor configuration
+
+on:
+  push:
+    branches: [main]
+    paths: [files/gaokun3-sensors/VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build architecture-independent packages
+        run: |
+          mkdir -p "$PWD/sensor-release"
+          ./scripts/build-sensors-config.sh deb "$PWD/sensor-release"
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/sensor-release:/out" \
+            registry.fedoraproject.org/fedora:45 bash -euc '
+              dnf5 -y install rpm-build
+              bash /repo/scripts/build-sensors-config.sh rpm /out
+            '
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/sensor-release:/out" \
+            archlinux:base-devel bash -euc '
+              useradd -m builder
+              chown builder /out
+              runuser -u builder -- bash /repo/scripts/build-sensors-config.sh arch /out
+            '
+          sudo chown -R "$(id -u):$(id -g)" "$PWD/sensor-release"
+          (cd sensor-release && sha256sum ./*.deb ./*.rpm ./*.pkg.tar.zst > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gaokun3-sensors-config
+          path: sensor-release/*
+          if-no-files-found: error
+
+  publish:
+    needs: packages
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: gaokun3-sensors-config
+          path: release
+      - name: Publish a new version without replacing existing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(<files/gaokun3-sensors/VERSION)"
+          tag="sensors-config-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Version $tag already exists; not replacing its assets."
+            exit 1
+          fi
+          (cd release && sha256sum -c SHA256SUMS)
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false release/* \
+            --title "Gaokun3 sensor configuration $version" \
+            --notes "Board data, FastRPC drop-in and udev rules only. SLPI firmware and the companion RSCS.bin are separate."

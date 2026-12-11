@@ -28,3 +28,17 @@ sudo ./build.sh arch
 ```
 
 Outputs are written to `out/<distro>/` along with `SHA256SUMS`. GitHub Actions (`.github/workflows/build-packages.yml`) builds all four targets on `ubuntu-26.04-arm` and optionally publishes per-distro tarballs (`gaokun3-packages-<distro>-arm64.tar.gz`) + `SHA256SUMS` to a GitHub Release.
+
+## Gaokun3 sensor configuration
+
+The separate **gaokun3-sensors-config** package owns the Gaokun3 SSC data,
+FastRPC service drop-in and udev rule. Use the matching DEB, RPM or Arch
+package from a versioned **sensors-config-v…** release. It depends on the
+sensor userspace packages; it does not install board firmware or enable
+services. See [the board profile](files/gaokun3-sensors/README.md) for
+the firmware path and the precedence of local overrides.
+
+For a config-only build, run ./scripts/build-sensors-config.sh deb|rpm|arch OUT_DIR
+in the matching packaging environment. The config release is separate from the
+userspace bundle: bump files/gaokun3-sensors/VERSION for a new release. A release's
+assets are never overwritten.
