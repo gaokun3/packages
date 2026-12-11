@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+action="$1"; kver="$2"
+[[ "$kver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]] || exit 1
+token="${KERNEL_INSTALL_ENTRY_TOKEN:?}"
+[[ "$token" =~ ^[A-Za-z0-9._-]+$ ]] || exit 1
+esp="${KERNEL_INSTALL_BOOT_ROOT:-/boot/efi}"
+[[ "$esp" = /boot/efi ]] && mountpoint -q "$esp" || exit 1
+dest="$esp/EFI/Linux/$token-$kver.efi"
+case "$action" in
+    remove) rm -f -- "$dest"; exit 0 ;;
+    add) ;;
+    *) exit 0 ;;
+esac
+[[ "${KERNEL_INSTALL_LAYOUT:-}" = uki ]]
+dir="/usr/lib/modules/$kver"
+image="${4:?kernel image}"
+dtb="$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb"
+test -s "$image"; test -s "$dtb"; test -s /etc/kernel/cmdline
+ukify="$(command -v ukify || true)"
+[[ -n "$ukify" ]] || ukify=/usr/lib/systemd/ukify
+test -x "$ukify"
+stub=/usr/lib/systemd/boot/efi/linuxaa64.efi.stub
+test -s "$stub"
+mkdir -p "$esp/EFI/Linux"
+tmp="$(mktemp -d /var/tmp/gaokun3-uki.XXXXXX)"
+pending=""
+cleanup() { rm -rf "$tmp"; if [[ -n "$pending" ]]; then rm -f "$pending"; fi; }
+trap cleanup EXIT
+depmod -a "$kver"
+dracut --force --no-hostonly --kver "$kver" "$tmp/initrd"
+test -s "$tmp/initrd"
+os=/usr/lib/os-release; [[ -s "$os" ]] || os=/etc/os-release
+"$ukify" build --linux="$image" --initrd="$tmp/initrd" --devicetree="$dtb" \
+    --cmdline=@/etc/kernel/cmdline --os-release="@$os" --uname="$kver" \
+    --stub="$stub" --output="$tmp/uki.efi"
+test -s "$tmp/uki.efi"
+sections="$(objdump -h "$tmp/uki.efi")"
+for s in .linux .initrd .dtb .cmdline .uname; do
+    grep -Fq " $s " <<<"$sections" || { echo "UKI missing $s" >&2; exit 1; }
+done
+# Copy to a non-EFI temporary file on the same ESP, then replace atomically.
+# Failure before the rename preserves the previous boot entry.
+pending="$(mktemp "$esp/EFI/Linux/.gaokun3-uki.XXXXXX")"
+cp "$tmp/uki.efi" "$pending"
+sync -f "$pending"
+mv -f -- "$pending" "$dest"
+pending=""
+sync -f "$esp/EFI/Linux"
+echo "Installed $dest"

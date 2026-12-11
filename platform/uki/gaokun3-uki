@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Package-manager adapters call this, not the distro's global kernel hooks.
+# A freshly assembled rootfs has no device-specific cmdline until the ESP exists.
+case "${1:-}" in sync|rebuild|remove) action="$1" ;; *) echo "Usage: gaokun3-uki {sync|rebuild|remove VERSION}" >&2; exit 2 ;; esac
+[[ "$EUID" -eq 0 ]] || { echo "Run as root" >&2; exit 1; }
+if [[ ! -s /etc/kernel/cmdline || ! -s /etc/kernel/entry-token ]]; then
+    echo "Gaokun3 UKI: deferred until image boot configuration exists"
+    exit 0
+fi
+if ! mountpoint -q /boot/efi; then
+    echo "Gaokun3 UKI: /boot/efi is not mounted; refusing to write to the root filesystem" >&2
+    exit 1
+fi
+grep -Eq '^[[:space:]]*layout=uki[[:space:]]*$' /etc/kernel/install.conf || { echo "Gaokun3 UKI requires layout=uki" >&2; exit 1; }
+token="$(cat /etc/kernel/entry-token)"
+[[ "$token" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Invalid entry token" >&2; exit 1; }
+mkdir -p /run/lock /var/lib/gaokun3/uki
+exec 9>/run/lock/gaokun3-uki.lock
+flock 9
+export BOOT_ROOT=/boot/efi
+export KERNEL_INSTALL_PLUGINS=/usr/lib/gaokun3/90-gaokun3-uki.install
+if [[ "$action" = remove ]]; then
+    kver="${2:?kernel version required}"
+    [[ "$kver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]] || exit 2
+    kernel-install remove "$kver"
+    rm -f "/var/lib/gaokun3/uki/$kver.sha256"
+    exit
+fi
+shopt -s nullglob
+for marker in /usr/lib/modules/*/gaokun3-kernel; do
+    dir="$(dirname "$marker")"; kver="$(basename "$dir")"
+    [[ "$kver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]] || continue
+    [[ -s "$dir/vmlinuz" && -d "$dir/kernel" && -s "$dir/modules.order" && -s "$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb" ]] || { echo "Incomplete kernel: $kver" >&2; exit 1; }
+    stamp="/var/lib/gaokun3/uki/$kver.sha256"
+    image="/boot/efi/EFI/Linux/$token-$kver.efi"
+    # Versions are immutable. Incorporate firmware, support and local boot config.
+    hash="$( { sha256sum "$marker" "$dir/vmlinuz" "$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb" /etc/kernel/cmdline /etc/kernel/entry-token /usr/share/gaokun3/{firmware,support}-version; if [[ -f /etc/kernel/uki.conf ]]; then sha256sum /etc/kernel/uki.conf; fi; } | sha256sum | cut -d' ' -f1)"
+    if [[ "$action" = sync && -s "$image" && -f "$stamp" && "$(cat "$stamp")" = "$hash" ]]; then continue; fi
+    kernel-install add "$kver" "$dir/vmlinuz"
+    test -s "$image"
+    printf '%s\n' "$hash" > "$stamp.tmp"
+    mv -f "$stamp.tmp" "$stamp"
+done
