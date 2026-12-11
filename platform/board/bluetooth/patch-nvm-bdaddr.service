@@ -1,0 +1,14 @@
+[Unit]
+Description=Patch QCA Bluetooth NVM BDADDR
+DefaultDependencies=no
+After=local-fs.target
+Before=bluetooth.service
+ConditionPathExists=/usr/libexec/gaokun3/patch-nvm-bdaddr.py
+ConditionPathExists=/usr/lib/firmware/updates/qca/wcnhpnv21g.bin
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gaokun3/patch-nvm-bdaddr.py
+
+[Install]
+WantedBy=multi-user.target
