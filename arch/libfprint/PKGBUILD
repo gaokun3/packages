@@ -1,7 +1,8 @@
 pkgname=libfprint
 epoch=1
 pkgver=1.94.10
-pkgrel=1
+pkgrel=2
+_gaokun_commit=50372c2d3374d0d39d5721b9e0654bf243aa537f
 pkgdesc='Fingerprint library with Huawei Gaokun3 Goodix GDIX5125 driver'
 arch=('aarch64')
 url='https://github.com/gaokun3/libfprint-gaokun'
@@ -9,11 +10,11 @@ license=('LGPL-2.1-or-later')
 depends=('glib2' 'glibc' 'libgudev' 'libgusb' 'nss' 'openssl' 'pixman')
 makedepends=('meson' 'ninja' 'pkgconf')
 provides=('libfprint-2.so=2-64')
-source=("libfprint-gaokun-${pkgver}.tar.gz::https://github.com/gaokun3/libfprint-gaokun/archive/refs/heads/v${pkgver}-gaokun3.tar.gz")
+source=("libfprint-gaokun-${pkgver}.tar.gz::https://github.com/gaokun3/libfprint-gaokun/archive/${_gaokun_commit}.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-  arch-meson "libfprint-gaokun-${pkgver}-gaokun3" build \
+  arch-meson "libfprint-gaokun-${_gaokun_commit}" build \
     -Ddrivers=gaokun3_fpcmd \
     -Dintrospection=false \
     -Ddoc=false \
