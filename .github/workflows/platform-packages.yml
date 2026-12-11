@@ -1,0 +1,211 @@
+name: Validate Gaokun3 platform packages
+
+on:
+  push:
+    branches: [platform-packaging]
+    paths:
+      - 'platform/**'
+      - '.github/workflows/platform-packages.yml'
+  workflow_dispatch:
+    inputs:
+      components:
+        description: Independently build kernel or firmware/board support, or all
+        type: choice
+        options: [all, kernel, data]
+        default: all
+      image_smoke:
+        description: Validate installation and UKI on all four distribution images
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: platform-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    if: github.event_name == 'push' || inputs.components != 'data'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install kernel build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex gcc g++ make libssl-dev libelf-dev dwarves kmod zstd git rsync cpio
+      - name: Validate scripts
+        run: |
+          bash -n platform/build-payload.sh
+          bash -n platform/uki/gaokun3-uki
+          bash -n platform/uki/90-gaokun3-uki.install
+          python3 -m py_compile platform/package.py
+      - name: Compile native ARM64 kernel, modules and external-module headers
+        run: |
+          platform/build-payload.sh kernel "$PWD/payload"
+          tar --numeric-owner -I 'zstd -T0 -3' -cf kernel-payload.tar.zst -C payload .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-kernel-payload
+          path: kernel-payload.tar.zst
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  data:
+    if: github.event_name == 'push' || inputs.components != 'kernel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify independent firmware and support payload
+        run: |
+          platform/build-payload.sh data "$PWD/payload"
+          python3 -m py_compile platform/board/bluetooth/patch-nvm-bdaddr.py
+          tar --numeric-owner -I 'zstd -T0 -3' -cf data-payload.tar.zst -C payload .
+      - name: Quick DEB packaging and unpack verification
+        run: python3 platform/package.py deb "$PWD/payload" "$PWD/data-deb"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-data-payload
+          path: data-payload.tar.zst
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-data-deb-smoke
+          path: data-deb/*
+          retention-days: 7
+          if-no-files-found: error
+
+  packages:
+    needs: [kernel, data]
+    if: always() && !cancelled() && (needs.kernel.result == 'success' || needs.kernel.result == 'skipped') && (needs.data.result == 'success' || needs.data.result == 'skipped')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - format: deb
+            runner: ubuntu-26.04-arm
+          - format: rpm
+            runner: ubuntu-26.04-arm
+          - format: arch
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        if: needs.kernel.result == 'success'
+        with:
+          name: platform-kernel-payload
+          path: input/kernel
+      - uses: actions/download-artifact@v8
+        if: needs.data.result == 'success'
+        with:
+          name: platform-data-payload
+          path: input/data
+      - name: Restore immutable payloads
+        run: |
+          mkdir -p "$PWD/payload" "$PWD/packaged"
+          for f in input/*/*.tar.zst; do
+            tar --no-same-owner -I zstd -xf "$f" -C payload
+          done
+      - name: Build and unpack DEB packages (shared Ubuntu/Debian)
+        if: matrix.format == 'deb'
+        run: python3 platform/package.py deb "$PWD/payload" "$PWD/packaged"
+      - name: Build and unpack Fedora RPM packages
+        if: matrix.format == 'rpm'
+        run: |
+          docker run --rm -v "$PWD/platform:/src:ro" -v "$PWD/payload:/payload:ro" -v "$PWD/packaged:/out" \
+            registry.fedoraproject.org/fedora:45 bash -euc '
+              dnf5 -y install rpm-build cpio python3
+              python3 /src/package.py rpm /payload /out
+            '
+          sudo chown -R "$(id -u):$(id -g)" packaged
+      - name: Wrap and unpack ARM64 payloads using native pacman package tools
+        if: matrix.format == 'arch'
+        run: |
+          docker run --rm -v "$PWD/platform:/src:ro" -v "$PWD/payload:/payload:ro" -v "$PWD/packaged:/out" \
+            archlinux:base-devel bash -euc '
+              pacman -Syu --noconfirm --needed python libarchive
+              useradd -m builder
+              chown builder /out
+              runuser -u builder -- python /src/package.py arch /payload /out
+            '
+          sudo chown -R "$(id -u):$(id -g)" packaged
+      - name: Report package contents and sizes
+        run: |
+          (cd packaged && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          m = json.loads(Path("packaged/manifest.json").read_text())
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              print("## " + m["format"] + " packages (unpacked and byte-checked)", file=f)
+              print("| Package | Version | Architecture | MiB | Files | Default install |", file=f)
+              print("|---|---|---|---:|---:|---|", file=f)
+              for p in m["packages"]:
+                  print(f"| {p['name']} | {p['version']} | {p['architecture']} | {p['size']/1048576:.2f} | {p['files']} | {p['install']} |", file=f)
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-${{ matrix.format }}
+          path: packaged/*
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  image-smoke:
+    needs: packages
+    if: github.event_name == 'push' || (inputs.components == 'all' && inputs.image_smoke)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: ubuntu
+            format: deb
+          - distro: debian
+            format: deb
+          - distro: fedora
+            format: rpm
+          - distro: arch
+            format: arch
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: gaokun3/build
+          ref: 529c008602ef65b23947ee97fc1dd788518ea574
+          path: image-builder
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: platform-${{ matrix.format }}
+          path: platform-artifacts
+      - name: Install image build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl git rsync parted dosfstools e2fsprogs zstd debootstrap debian-archive-keyring binutils python3
+      - name: Build package-installed image (no kernel compile, no release)
+        run: |
+          cd image-builder
+          sudo ./build.sh rootfs "${{ matrix.distro }}" gnome
+          sudo env PLATFORM_PACKAGES_DIR="$GITHUB_WORKSPACE/platform-artifacts" SKIP_COMPRESS=1 ./build.sh image "${{ matrix.distro }}" gnome
+      - name: Inspect installed native packages, modules, DTB and UKI
+        run: |
+          img="$(find image-builder/out/artifacts -maxdepth 1 -name '*.img' -print -quit)"
+          test -n "$img"
+          sudo platform/ci-check-image.sh "$img" "${{ matrix.distro }}" platform-artifacts/manifest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-image-check-${{ matrix.distro }}
+          path: image-builder/out/artifacts/*.manifest.txt
+          retention-days: 14
+          if-no-files-found: error
