@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Create native package files from immutable platform payloads; also unpack/verify."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def run(*args, **kw):
+    print("+", shlex.join(map(str, args)), flush=True)
+    return subprocess.run([str(x) for x in args], check=True, **kw)
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def shell_quote(s):
+    return shlex.quote(str(s))
+
+
+def files_in(root):
+    return sorted(p for p in root.rglob("*") if p.is_symlink() or p.is_file())
+
+
+def settings():
+    return dict(line.strip().split("=", 1) for line in (HERE / "versions.env").read_text().splitlines()
+                if line.strip() and not line.startswith("#"))
+
+
+def package_plan(fmt, payload):
+    v = settings()
+    items = []
+    krel = (payload / "kernel.release").read_text().strip() if (payload / "kernel.release").exists() else None
+    fwver = (payload / "firmware.version").read_text().strip() if (payload / "firmware.version").exists() else None
+    def add(name, version, rel, arch, role, roots=(), deps=(), hook="", provides=()):
+        items.append(dict(name=name, version=version, release=rel, arch=arch, role=role,
+                          roots=list(roots), deps=list(deps), hook=hook, provides=list(provides)))
+    arch = "arm64" if fmt == "deb" else "aarch64"
+    anyarch = {"deb": "all", "rpm": "noarch", "arch": "any"}[fmt]
+    fwname = {"deb": "firmware-gaokun3", "rpm": "gaokun3-firmware", "arch": "linux-firmware-gaokun3"}[fmt]
+    support = "gaokun3-support"
+    if fwver:
+        add(fwname, fwver, v["FIRMWARE_REVISION"], anyarch, "firmware", ("firmware",), hook="refresh")
+    if (payload / "support").is_dir():
+        deps = {
+            "deb": (fwname, "systemd", "dracut", "systemd-boot-efi", "systemd-ukify | systemd-ukify-efi", "kmod", "util-linux", "binutils", "python3"),
+            "rpm": (fwname, "systemd", "dracut", "systemd-boot-unsigned", "systemd-ukify", "kmod", "util-linux", "binutils", "python3"),
+            "arch": (fwname, "systemd", "dracut", "systemd-ukify", "kmod", "util-linux", "binutils", "python"),
+        }[fmt]
+        add(support, v["SUPPORT_VERSION"], v["SUPPORT_REVISION"], anyarch, "support", ("support",), deps, "support")
+    if krel:
+        m = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)(?:-rc([0-9]+))?-gaokun3-([0-9]+)", krel)
+        if not m or m[3] != v["KERNEL_REVISION"]:
+            raise ValueError("Unexpected kernel release: " + krel)
+        version = m[1] + (("rc" if fmt == "arch" else "~rc") + m[2] if m[2] else "")
+        rel = m[3]
+        vr = version + "-" + rel
+        if fmt == "deb":
+            core, mods, devel = ("linux-image-" + krel, "linux-modules-" + krel, "linux-headers-" + krel)
+            add(mods, version, rel, arch, "modules", ("kernel-modules",), ("kmod",), "refresh")
+            add(core, version, rel, arch, "kernel", ("kernel-core",), (f"{mods} (= {vr})", support, fwname), "kernel")
+            add("linux-gaokun3", version, rel, arch, "tracking", deps=(f"{core} (= {vr})",))
+            add(devel, version, rel, arch, "headers", ("kernel-devel",), ("gcc", "make", "libc6-dev", "binutils", "libelf-dev", "libssl-dev"))
+            add("linux-headers-gaokun3", version, rel, arch, "headers-tracking", deps=(f"{devel} (= {vr})",))
+        elif fmt == "rpm":
+            core, mods, devel = ("kernel-gaokun3-core", "kernel-gaokun3-modules", "kernel-gaokun3-devel")
+            add(mods, version, rel, arch, "modules", ("kernel-modules",), ("kmod",), "refresh",
+                ("installonlypkg(kernel)", f"kernel-modules-uname-r = {krel}"))
+            add(core, version, rel, arch, "kernel", ("kernel-core",), (f"{mods} = {vr}", support, fwname), "kernel",
+                ("installonlypkg(kernel)", f"kernel-uname-r = {krel}"))
+            add("kernel-gaokun3", version, rel, arch, "tracking", deps=(f"{core} = {vr}",))
+            add(devel, version, rel, arch, "headers", ("kernel-devel",), ("gcc", "make", "glibc-devel", "binutils", "elfutils-libelf-devel", "openssl-devel"),
+                provides=("installonlypkg(kernel)", f"kernel-devel-uname-r = {krel}"))
+        else:
+            # A normal rolling linux package would remove previous modules on upgrade.
+            # Versioned payload names allow the previous UKI AND modules to coexist.
+            suffix = krel.replace("-gaokun3-", "-")
+            core, devel = ("linux-gaokun3-runtime-" + suffix, "linux-gaokun3-headers-" + suffix)
+            add(core, version, rel, arch, "kernel", ("kernel-core", "kernel-modules"), (support, fwname, "kmod"), "kernel")
+            add("linux-gaokun3", version, rel, arch, "tracking", deps=(f"{core}={vr}",))
+            add(devel, version, rel, arch, "headers", ("kernel-devel",), ("gcc", "make", "glibc", "binutils", "libelf", "openssl"))
+            add("linux-gaokun3-headers", version, rel, arch, "headers-tracking", deps=(f"{devel}={vr}",))
+    return items, krel, fwver
+
+
+REFRESH = "if [ -x /usr/sbin/gaokun3-uki ]; then /usr/sbin/gaokun3-uki sync; fi"
+
+
+def stage_item(item, payload, stage, fmt):
+    stage.mkdir()
+    for name in item["roots"]:
+        if not (payload / name).is_dir():
+            raise FileNotFoundError(payload / name)
+        shutil.copytree(payload / name, stage, dirs_exist_ok=True, symlinks=True)
+    if fmt == "arch" and item["hook"] == "support":
+        hook = stage / "usr/share/libalpm/hooks/95-gaokun3-uki.hook"
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text("""[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = usr/lib/modules/*/gaokun3-kernel
+Target = usr/share/gaokun3/firmware-version
+Target = usr/share/gaokun3/support-version
+
+[Action]
+Description = Refresh Gaokun3 unified kernel images
+When = PostTransaction
+Exec = /usr/sbin/gaokun3-uki sync
+""")
+    if not item["roots"]:
+        # An explicit metapackage marker (no runtime payload or headers).
+        marker = stage / "usr/share/doc" / item["name"] / "README"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("Gaokun3 version tracking metapackage.\n")
+
+
+def deb(item, stage, out, krel):
+    control = stage / "DEBIAN"
+    control.mkdir()
+    ver = item["version"] + "-" + item["release"]
+    fields = [f"Package: {item['name']}", f"Version: {ver}", f"Architecture: {item['arch']}",
+              "Maintainer: Gaokun3 project <gaokun3@users.noreply.github.com>",
+              "Section: kernel" if item["role"] not in ("firmware", "support") else "Section: misc",
+              "Priority: optional", f"Description: Gaokun3 {item['role']} package"]
+    if item["deps"]:
+        fields.append("Depends: " + ", ".join(item["deps"]))
+    (control / "control").write_text("\n".join(fields) + "\n")
+    configs = ["/" + str(p.relative_to(stage)) for p in files_in(stage / "etc")] if (stage / "etc").exists() else []
+    if configs:
+        (control / "conffiles").write_text("\n".join(configs) + "\n")
+    hook = item["hook"]
+    if hook:
+        if hook == "support":
+            (control / "triggers").write_text("interest-noawait gaokun3-uki-refresh\n")
+            script = '#!/bin/sh\nset -e\ncase "$1" in\n  configure) dpkg-trigger --no-await gaokun3-uki-refresh ;;\n  triggered) ' + REFRESH + ' ;;\nesac\n'
+        else:
+            script = '#!/bin/sh\nset -e\nif [ "$1" = configure ]; then dpkg-trigger --no-await gaokun3-uki-refresh; fi\n'
+        (control / "postinst").write_text(script)
+        (control / "postinst").chmod(0o755)
+    if hook == "kernel":
+        (control / "postrm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] && [ -x /usr/sbin/gaokun3-uki ]; then /usr/sbin/gaokun3-uki remove ' + krel + '; fi\n')
+        (control / "postrm").chmod(0o755)
+    pkg = out / f"{item['name']}_{ver}_{item['arch']}.deb"
+    run("dpkg-deb", "--root-owner-group", "-Zxz", "--build", stage, pkg)
+    shutil.rmtree(control)
+    run("dpkg-deb", "-f", pkg, "Package", "Version", "Architecture", "Depends")
+    return pkg
+
+
+def rpm(item, stage, out, krel, work):
+    top = work / "rpm"
+    for p in ("BUILD", "BUILDROOT", "RPMS", "SOURCES", "SPECS", "SRPMS"):
+        (top / p).mkdir(parents=True)
+    fields = ["%global debug_package %{nil}", "%global __os_install_post %{nil}", "%global _build_id_links none",
+              f"Name: {item['name']}", f"Version: {item['version']}", f"Release: {item['release']}",
+              f"Summary: Gaokun3 {item['role']} package", "License: GPL-2.0-only" if item["role"] not in ("firmware", "support") else "License: See included source provenance",
+              f"BuildArch: {item['arch']}", "AutoReqProv: no"]
+    fields += ["Requires: " + d for d in item["deps"]]
+    fields += ["Provides: " + d for d in item["provides"]]
+    fields += ["%description", f"Gaokun3 {item['role']} package.", "%prep", "%build", "%install",
+               "mkdir -p %{buildroot}", f"cp -a {shell_quote(stage)}/. %{{buildroot}}/"]
+    if item["hook"]:
+        fields += ["%posttrans", REFRESH]
+    if item["hook"] == "kernel":
+        fields += ["%postun", f'if [ ! -f /usr/lib/modules/{krel}/vmlinuz ] && [ -x /usr/sbin/gaokun3-uki ]; then /usr/sbin/gaokun3-uki remove {krel}; fi']
+    fields += ["%files", "%defattr(-,root,root,-)"]
+    # Explicit files and links, no ownership of unrelated distro directories.
+    for p in files_in(stage):
+        path = "/" + str(p.relative_to(stage))
+        fields.append(("%config(noreplace) " if path.startswith("/etc/") else "") + '"' + path.replace("%", "%%") + '"')
+    spec = top / "SPECS/package.spec"
+    spec.write_text("\n".join(fields) + "\n")
+    # The data package needs no architecture override; binary payloads are ARM64.
+    command = ["rpmbuild", "-bb", "--define", f"_topdir {top}"]
+    if item["arch"] == "aarch64":
+        command += ["--target", "aarch64"]
+    run(*command, spec)
+    matches = list((top / "RPMS").rglob("*.rpm"))
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected one RPM, got {matches}")
+    pkg = out / matches[0].name
+    shutil.copy2(matches[0], pkg)
+    run("rpm", "-qp", "--qf", "%{NAME} %{VERSION}-%{RELEASE} %{ARCH}\n", pkg)
+    run("rpm", "-qp", "--requires", pkg)
+    return pkg
+
+
+def arch_package(item, stage, out, krel, work):
+    build = work / "arch"
+    build.mkdir()
+    deps = " ".join(shell_quote(d) for d in item["deps"])
+    configs = " ".join(shell_quote(str(p.relative_to(stage))) for p in files_in(stage / "etc")) if (stage / "etc").exists() else ""
+    fields = [f"pkgname={shell_quote(item['name'])}", f"pkgver={item['version']}", f"pkgrel={item['release']}",
+              f"pkgdesc={shell_quote('Gaokun3 ' + item['role'] + ' package')}", f"arch=('{item['arch']}')",
+              "license=('custom:Gaokun3 provenance' )" if item["role"] in ("firmware", "support") else "license=('GPL-2.0-only')",
+              f"depends=({deps})", f"backup=({configs})", "options=('!strip' '!debug' '!lto' '!buildflags' '!zipman')"]
+    if item["hook"]:
+        script = f"post_install() {{ {REFRESH}; }}\npost_upgrade() {{ {REFRESH}; }}\n"
+        if item["hook"] == "kernel":
+            script += f"post_remove() {{ if [ -x /usr/sbin/gaokun3-uki ]; then /usr/sbin/gaokun3-uki remove {krel}; fi; }}\n"
+        (build / "package.install").write_text(script)
+        fields += ["install=package.install"]
+    fields += ["package() {", f'    cp -a {shell_quote(stage)}/. "$pkgdir"/', "}"]
+    (build / "PKGBUILD").write_text("\n".join(fields) + "\n")
+    # makepkg is only wrapping prebuilt ARM64 payloads, never compiling on x86.
+    conf = build / "makepkg.conf"
+    conf.write_text(Path("/etc/makepkg.conf").read_text() + '\nCARCH="aarch64"\nCHOST="aarch64-unknown-linux-gnu"\nPKGEXT=".pkg.tar.zst"\n')
+    env = dict(os.environ, PKGDEST=str(out))
+    run("makepkg", "--config", conf, "--ignorearch", "--nodeps", "--noconfirm", "--clean", cwd=build, env=env)
+    pkg = out / f"{item['name']}-{item['version']}-{item['release']}-{item['arch']}.pkg.tar.zst"
+    if not pkg.is_file():
+        raise FileNotFoundError(pkg)
+    run("bsdtar", "-xOf", pkg, ".PKGINFO")
+    return pkg
+
+
+def verify(pkg, stage, fmt, work):
+    dest = work / "unpacked"
+    dest.mkdir()
+    if fmt == "deb":
+        run("dpkg-deb", "-x", pkg, dest)
+    elif fmt == "rpm":
+        p = subprocess.Popen(["rpm2cpio", str(pkg)], stdout=subprocess.PIPE)
+        try:
+            run("cpio", "-idm", "--quiet", cwd=dest, stdin=p.stdout)
+        finally:
+            p.stdout.close()
+        if p.wait():
+            raise RuntimeError("rpm2cpio failed")
+    else:
+        run("bsdtar", "-xf", pkg, "-C", dest)
+    n = 0
+    for p in files_in(stage):
+        q = dest / p.relative_to(stage)
+        if p.is_symlink():
+            if not q.is_symlink() or os.readlink(p) != os.readlink(q):
+                raise RuntimeError("Symlink mismatch: " + str(p.relative_to(stage)))
+        elif not q.is_file() or digest(p) != digest(q):
+            raise RuntimeError("Payload mismatch: " + str(p.relative_to(stage)))
+        if not p.is_symlink() and (p.stat().st_mode & 0o111) != (q.stat().st_mode & 0o111):
+            raise RuntimeError("Executable mode mismatch: " + str(p.relative_to(stage)))
+        n += 1
+    expected = {str(p.relative_to(stage)) for p in files_in(stage)}
+    actual = {str(p.relative_to(dest)) for p in files_in(dest)}
+    unexpected = actual - expected - {".PKGINFO", ".BUILDINFO", ".MTREE", ".INSTALL"}
+    if unexpected:
+        raise RuntimeError(f"Unexpected extracted files: {sorted(unexpected)[:20]}")
+    print(f"Verified by unpacking: {pkg.name}, {n} payload files, {pkg.stat().st_size} bytes")
+    return n
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("format", choices=["deb", "rpm", "arch"])
+    p.add_argument("payload", type=Path)
+    p.add_argument("output", type=Path)
+    a = p.parse_args()
+    payload, out = a.payload.resolve(), a.output.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    items, krel, fwver = package_plan(a.format, payload)
+    if not items:
+        raise SystemExit("No payloads found")
+    manifest = {"format": a.format, "kernel_release": krel, "kernel_commit": (payload / "kernel.commit").read_text().strip() if krel else None,
+                "firmware_version": fwver, "firmware_commit": (payload / "firmware.commit").read_text().strip() if fwver else None,
+                "packages": []}
+    for item in items:
+        with tempfile.TemporaryDirectory(prefix="gaokun3-package-") as tmp:
+            work = Path(tmp)
+            stage = work / "payload"
+            stage_item(item, payload, stage, a.format)
+            if a.format == "deb":
+                pkg = deb(item, stage, out, krel)
+            elif a.format == "rpm":
+                pkg = rpm(item, stage, out, krel, work)
+            else:
+                pkg = arch_package(item, stage, out, krel, work)
+            count = verify(pkg, stage, a.format, work)
+            manifest["packages"].append(dict(name=item["name"], version=item["version"] + "-" + item["release"],
+                                             role=item["role"], architecture=item["arch"], file=pkg.name, sha256=digest(pkg),
+                                             size=pkg.stat().st_size, files=count, install=item["role"] not in ("headers", "headers-tracking")))
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (out / "SHA256SUMS").write_text("".join(f"{x['sha256']}  {x['file']}\n" for x in manifest["packages"]))
+    print(json.dumps(manifest, indent=2))
+
+
+if __name__ == "__main__":
+    main()
