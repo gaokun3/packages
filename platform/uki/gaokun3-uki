@@ -4,6 +4,10 @@ set -euo pipefail
 # A freshly assembled rootfs has no device-specific cmdline until the ESP exists.
 case "${1:-}" in sync|rebuild|remove) action="$1" ;; *) echo "Usage: gaokun3-uki {sync|rebuild|remove VERSION}" >&2; exit 2 ;; esac
 [[ "$EUID" -eq 0 ]] || { echo "Run as root" >&2; exit 1; }
+if [[ "${GAOKUN3_UKI_DEFER:-0}" = 1 ]]; then
+    echo "Gaokun3 UKI: explicitly deferred by image assembler"
+    exit 0
+fi
 if [[ ! -s /etc/kernel/cmdline || ! -s /etc/kernel/entry-token ]]; then
     echo "Gaokun3 UKI: deferred until image boot configuration exists"
     exit 0
