@@ -2,7 +2,13 @@
 
 [English](README.md) · **简体中文**
 
-为华为 MateBook E Go（Gaokun3 / SC8280XP）构建 ARM64 原生内核、固件、板级支持和用户态软件包。支持 Ubuntu 26.04、Debian 14（`forky`）、Fedora 45 和滚动更新的 Arch Linux ARM。[linux](https://github.com/gaokun3/linux) 提供内核源码，[firmware](https://github.com/gaokun3/firmware/blob/main/README.zh-CN.md) 提供固件快照，[build](https://github.com/gaokun3/build/blob/main/README.zh-CN.md) 使用固定版本的发布包组装镜像。
+为华为 MateBook E Go（Gaokun3 / SC8280XP）构建 ARM64 原生内核、固件、板级支持和用户态软件包。支持 Ubuntu 26.04、Debian 14（`forky`）、Fedora 45 和滚动更新的 Arch Linux ARM。[linux](https://github.com/gaokun3/linux) 提供内核源码，[firmware](https://github.com/gaokun3/firmware/blob/main/README.zh-CN.md) 提供固件快照，[build](https://github.com/gaokun3/build/blob/main/README.zh-CN.md) 从[签名软件源](https://github.com/gaokun3/repo/blob/main/README.zh-CN.md)安装软件包。
+
+## 安装硬件支持
+
+新镜像已配置软件源。用原生包管理器安装 `linux-gaokun3`（Fedora 用 `kernel-gaokun3`）和 `gaokun3-userspace`，Arch 同时完整升级系统。内核跟踪包带入固件与板级支持，用户态元包带入匹配的库、驱动与传感器配置。桌面镜像另行安装 `fprintd`。
+
+[userspace.json](userspace.json) 定义公共依赖及各发行版专用依赖。Debian 和 Arch 从发行版安装 `iio-sensor-proxy`。修改依赖时提升元包版本。[软件源配置](https://github.com/gaokun3/repo/blob/main/releases.env) 固定已审核的配方提交与哈希、四份发布归档和三份传感器包。构建软件源时核对包集合，生成对应格式的元包。新镜像和已有系统共用同一签名源。
 
 ## 平台包
 
@@ -46,6 +52,6 @@ Arch 通过 HTTPS 获取滚动更新的上游引导归档，保留正常的软�
 
 ## 传感器配置
 
-`gaokun3-sensors-config` 独立管理 SSC 数据、FastRPC 服务的附加配置和 udev 规则。使用对应 `sensors-config-v…` Release 中的 DEB、RPM 或 Arch 包。它依赖传感器用户态组件，固件安装和服务启用由其他步骤负责。固件路径及本地配置优先级见[板级配置](files/gaokun3-sensors/README.zh-CN.md)。
+`gaokun3-sensors-config` 独立管理 SSC 数据、FastRPC 服务的附加配置和 udev 规则。签名源分发对应 `sensors-config-v…` Release 中的 DEB、RPM 或 Arch 包。它依赖传感器用户态组件，固件安装和服务启用由其他步骤负责。固件路径及本地配置优先级见[板级配置](files/gaokun3-sensors/README.zh-CN.md)。
 
 在对应打包环境中运行 `./scripts/build-sensors-config.sh deb|rpm|arch OUT_DIR`，从三种格式中选一种。修改 `files/gaokun3-sensors/VERSION` 并合入 `main` 会触发独立发布。在 `main` 手动运行该工作流也会尝试发布。

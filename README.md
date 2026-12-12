@@ -2,7 +2,13 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Native ARM64 kernel, firmware, board support and userspace packages for Huawei MateBook E Go (Gaokun3 / SC8280XP) across Ubuntu 26.04, Debian 14 (`forky`), Fedora 45 and rolling Arch Linux ARM. [gaokun3/linux](https://github.com/gaokun3/linux) supplies the kernel source. [gaokun3/firmware](https://github.com/gaokun3/firmware) supplies firmware snapshots. [gaokun3/build](https://github.com/gaokun3/build) assembles images from pinned package releases.
+Native ARM64 kernel, firmware, board support and userspace packages for Huawei MateBook E Go (Gaokun3 / SC8280XP) across Ubuntu 26.04, Debian 14 (`forky`), Fedora 45 and rolling Arch Linux ARM. [gaokun3/linux](https://github.com/gaokun3/linux) supplies the kernel source. [gaokun3/firmware](https://github.com/gaokun3/firmware) supplies firmware snapshots. [gaokun3/build](https://github.com/gaokun3/build) installs packages through the [signed repository](https://github.com/gaokun3/repo#readme).
+
+## Installing the hardware stack
+
+On current images the package source is already configured. Install `linux-gaokun3` (`kernel-gaokun3` on Fedora) and `gaokun3-userspace` with the native package manager. Use a full upgrade on Arch. The kernel brings in firmware and board support. The userspace metapackage brings in the matching libraries, drivers and sensor configuration. The desktop lists include `fprintd` separately.
+
+[userspace.json](userspace.json) defines common and distribution-specific dependencies. Debian and Arch obtain `iio-sensor-proxy` from their own distributions. When dependencies change, bump the metapackage version. The [repository inputs](https://github.com/gaokun3/repo/blob/main/releases.env) select a reviewed recipe commit and checksum, four release archives and three sensor packages. Repository assembly verifies the package set and generates the native metapackages. New images and installed systems use the same signed channel.
 
 ## Platform packages
 
@@ -44,8 +50,8 @@ Arch uses the upstream rolling bootstrap over HTTPS; normal distribution package
 ## Gaokun3 sensor configuration
 
 The separate **gaokun3-sensors-config** package owns the Gaokun3 SSC data,
-FastRPC service drop-in and udev rule. Use the matching DEB, RPM or Arch
-package from a versioned **sensors-config-v…** release. It depends on the
+FastRPC service drop-in and udev rule. The signed source distributes the DEB, RPM and Arch
+packages from a versioned **sensors-config-v…** release. It depends on the
 sensor userspace packages; it does not install board firmware or enable
 services. See [the board profile](files/gaokun3-sensors/README.md) for
 the firmware path and the precedence of local overrides.

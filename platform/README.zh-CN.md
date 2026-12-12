@@ -42,8 +42,8 @@ Fedora 使用 installonly 包，Debian、Ubuntu 和 Arch 采用带版本号的�
 
 [平台构建工作流](../.github/workflows/platform-packages.yml) 手动运行，与本地共用 `build.sh`。完整验证选择 `components=all` 和 `image_smoke=true`，在四个发行版的 GNOME 镜像上执行。发布另有独立工作流。
 
-1. 将 `IMAGE_BUILDER_COMMIT` 指向已审核的 build 提交，确保其 `build.env` 的内核 release、固件版本和板级支持版本与候选包匹配。必要时用测试分支。测试只在临时工作区内从 `platform/versions.env` 写入两个来源提交，正式镜像继续按已发布版本锁定来源。
-2. `PLATFORM_PACKAGES_DIR` 提供本地制品，跳过 Release 下载，保留来源与版本检查。每张一次性镜像验证线上签名源，线上版本与本地一致时重装跟踪包。
+1. 将 `IMAGE_BUILDER_COMMIT` 指向已审核的 build 提交。CI 只在临时检出目录中去掉线上内核跟踪包，通过签名源安装用户态组件。`ci-install.py` 校验候选制品的清单、来源提交、版本、架构和哈希，然后在组装镜像前安装本次构建的运行时包。
+2. 每张一次性镜像从线上签名源重装用户态元包、传感器配置和关键库。线上与本地版本一致时也重装内核跟踪包。
 3. 用独立的测试内核和固件修订版验证内核单独升级、旧内核保留、固件升级与降级、失败保护、卸载和索引清理。测试版本不会发布或混入普通制品。
 
 构建制品带有完整性校验。软件源签名由 repo 完成。旧版未受包管理的镜像需要单独验证迁移，硬件功能需要真机测试。
@@ -54,4 +54,4 @@ Fedora 使用 installonly 包，Debian、Ubuntu 和 Arch 采用带版本号的�
 
 发布流程复用已校验的正常包，核实版本和哈希，按组件创建 `kernel-v…`、`firmware-v…`、`support-v…`，不覆盖已有资产。每组包含三种包格式、`manifest.json` 和 `SHA256SUMS`。上传文件名用下划线替换 GitHub 可能改写的字符，清单保留原生文件名。
 
-按需将新标签和清单 SHA256 写入 `repo/releases.env`（在线升级）和 `build/build.env`（新镜像）。同时更新 build 中的来源提交和版本字段。详见[维护指南](https://github.com/gaokun3/.github/blob/main/MAINTENANCE.zh-CN.md)。
+将变更组件的新标签和清单 SHA256 写入 `repo/releases.env`，验证并部署签名源。新镜像和已有系统共用该源，`build.env` 无需同步组件版本。详见[维护指南](https://github.com/gaokun3/.github/blob/main/MAINTENANCE.zh-CN.md)。
