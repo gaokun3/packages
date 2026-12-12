@@ -2,8 +2,32 @@
 set -euo pipefail
 # Package-manager adapters call this, not the distro's global kernel hooks.
 # A freshly assembled rootfs has no device-specific cmdline until the ESP exists.
-case "${1:-}" in sync|rebuild|remove) action="$1" ;; *) echo "Usage: gaokun3-uki {sync|rebuild|remove VERSION}" >&2; exit 2 ;; esac
+case "${1:-}" in sync|rebuild|remove|guard-remove|guard-remove-paths) action="$1" ;; *) echo "Usage: gaokun3-uki {sync|rebuild|remove VERSION|guard-remove VERSION|guard-remove-paths}" >&2; exit 2 ;; esac
 [[ "$EUID" -eq 0 ]] || { echo "Run as root" >&2; exit 1; }
+valid_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]]; }
+guard_remove() {
+    local version="$1"
+    valid_version "$version" || return 2
+    if [[ "$(uname -r)" = "$version" ]]; then
+        echo "Refusing to remove the running Gaokun3 kernel: $version" >&2
+        return 1
+    fi
+    if [[ "${GAOKUN3_UKI_DEFER:-0}" != 1 && -s /etc/kernel/cmdline && -s /etc/kernel/entry-token ]] && ! mountpoint -q /boot/efi; then
+        echo "Mount /boot/efi before removing a Gaokun3 kernel" >&2
+        return 1
+    fi
+}
+if [[ "$action" = guard-remove ]]; then
+    guard_remove "${2:?kernel version required}"
+    exit
+elif [[ "$action" = guard-remove-paths ]]; then
+    while IFS= read -r path; do
+        path="${path#/}"
+        [[ "$path" =~ ^usr/lib/modules/([^/]+)/gaokun3-kernel$ ]] || continue
+        guard_remove "${BASH_REMATCH[1]}"
+    done
+    exit
+fi
 if [[ "${GAOKUN3_UKI_DEFER:-0}" = 1 ]]; then
     echo "Gaokun3 UKI: explicitly deferred by image assembler"
     exit 0
@@ -26,7 +50,7 @@ export BOOT_ROOT=/boot/efi
 export KERNEL_INSTALL_PLUGINS=/usr/lib/gaokun3/90-gaokun3-uki.install
 if [[ "$action" = remove ]]; then
     kver="${2:?kernel version required}"
-    [[ "$kver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]] || exit 2
+    guard_remove "$kver"
     kernel-install remove "$kver"
     rm -f "/var/lib/gaokun3/uki/$kver.sha256"
     exit

@@ -1,0 +1,8 @@
+[Unit]
+Description=Register Gaokun3 ALSA UCM aliases
+After=local-fs.target systemd-udev-trigger.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gaokun3/ucm-alias --all

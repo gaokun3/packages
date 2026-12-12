@@ -1,0 +1,1 @@
+SUBSYSTEM=="sound", KERNEL=="card[0-9]*", ACTION=="add", RUN+="/usr/libexec/gaokun3/ucm-alias %k"

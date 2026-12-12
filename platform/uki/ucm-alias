@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Register a Gaokun3-specific ALSA UCM alias without replacing distro files."""
+import ctypes as C
+import os
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path("/usr/share/alsa/ucm2")
+STATE = Path("/var/lib/gaokun3/ucm-aliases")
+PROFILE = "../../Qualcomm/sc8280xp/HUAWEI-Gaokun3.conf"
+CARD_NAME = "SC8280XP-HUAWEI-GAOKUN3"
+
+
+def safe_name(name):
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,126}", name))
+
+
+def read_card(card):
+    if not re.fullmatch(r"card[0-9]+", card):
+        return None
+    lib = C.CDLL("libasound.so.2")
+    def proto(name, restype, *args):
+        fn = getattr(lib, name)
+        fn.restype = restype
+        fn.argtypes = args
+        return fn
+    vp = C.c_void_p
+    ctl = vp()
+    info = vp()
+    op = proto("snd_ctl_open", C.c_int, C.POINTER(vp), C.c_char_p, C.c_int)
+    close = proto("snd_ctl_close", C.c_int, vp)
+    alloc = proto("snd_ctl_card_info_malloc", C.c_int, C.POINTER(vp))
+    free = proto("snd_ctl_card_info_free", None, vp)
+    getinfo = proto("snd_ctl_card_info", C.c_int, vp, vp)
+    if op(C.byref(ctl), ("hw:" + card[4:]).encode(), 1) < 0:
+        return None
+    try:
+        if alloc(C.byref(info)) < 0:
+            return None
+        try:
+            if getinfo(ctl, info) < 0:
+                return None
+            values = []
+            for field in ("name", "driver", "longname"):
+                get = proto("snd_ctl_card_info_get_" + field, C.c_char_p, vp)
+                values.append((get(info) or b"").decode("utf-8", "replace"))
+            return tuple(values)
+        finally:
+            free(info)
+    finally:
+        close(ctl)
+
+
+def install_alias(name, driver, longname):
+    if name != CARD_NAME or driver.lower() != "sc8280xp":
+        return False
+    if not safe_name(driver) or not safe_name(longname) or longname == driver:
+        print("Gaokun3 UCM: unexpected card identity", file=sys.stderr)
+        return False
+    target = ROOT / "conf.d" / driver / (longname + ".conf")
+    if not (ROOT / "Qualcomm/sc8280xp/HUAWEI-Gaokun3.conf").is_file():
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        target.symlink_to(PROFILE)
+    except FileExistsError:
+        if not target.is_symlink() or os.readlink(target) != PROFILE:
+            print(f"Gaokun3 UCM: existing alias left untouched: {target}", file=sys.stderr)
+        return False
+    # Track only files created by us; uninstall cannot delete existing aliases.
+    marker = STATE / driver / target.name
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(PROFILE + "\n")
+    print(f"Gaokun3 UCM: registered {target}")
+    return True
+
+
+def remove_aliases():
+    for marker in STATE.glob("*/*.conf"):
+        driver = marker.parent.name
+        if driver.lower() != "sc8280xp" or not safe_name(marker.stem):
+            continue
+        target = ROOT / "conf.d" / driver / marker.name
+        if marker.read_text().strip() == PROFILE and target.is_symlink() and os.readlink(target) == PROFILE:
+            target.unlink()
+        marker.unlink()
+
+
+def main():
+    if os.geteuid() != 0:
+        raise SystemExit("Run as root")
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: ucm-alias cardN|--all|--remove")
+    action = sys.argv[1]
+    if action == "--remove":
+        remove_aliases()
+        return
+    cards = sorted(p.name for p in Path("/sys/class/sound").glob("card[0-9]*")) if action == "--all" else [action]
+    for card in cards:
+        try:
+            values = read_card(card)
+            if values:
+                install_alias(*values)
+        except (OSError, ValueError) as exc:
+            print(f"Gaokun3 UCM: {card}: {exc}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

@@ -33,8 +33,13 @@ def files_in(root):
 
 
 def settings():
-    return dict(line.strip().split("=", 1) for line in (HERE / "versions.env").read_text().splitlines()
-                if line.strip() and not line.startswith("#"))
+    result = dict(line.strip().split("=", 1) for line in (HERE / "versions.env").read_text().splitlines()
+                  if line.strip() and not line.startswith("#"))
+    if os.environ.get("PLATFORM_KERNEL_REVISION"):
+        result["KERNEL_REVISION"] = os.environ["PLATFORM_KERNEL_REVISION"]
+    if not re.fullmatch(r"[1-9][0-9]*", result["KERNEL_REVISION"]):
+        raise ValueError("Invalid kernel revision")
+    return result
 
 
 def package_plan(fmt, payload):
@@ -53,9 +58,9 @@ def package_plan(fmt, payload):
         add(fwname, fwver, v["FIRMWARE_REVISION"], anyarch, "firmware", ("firmware",), hook="refresh")
     if (payload / "support").is_dir():
         deps = {
-            "deb": (fwname, "systemd", "dracut", "systemd-boot-efi", "systemd-ukify | systemd-ukify-efi", "kmod", "util-linux", "binutils", "python3"),
-            "rpm": (fwname, "systemd", "dracut", "systemd-boot-unsigned", "systemd-ukify", "kmod", "util-linux", "binutils", "python3"),
-            "arch": (fwname, "systemd", "dracut", "systemd-ukify", "kmod", "util-linux", "binutils", "python"),
+            "deb": (fwname, "systemd", "dracut", "systemd-boot-efi", "systemd-ukify | systemd-ukify-efi", "kmod", "util-linux", "binutils", "python3", "libasound2t64 | libasound2", "alsa-ucm-conf"),
+            "rpm": (fwname, "systemd", "dracut", "systemd-boot-unsigned", "systemd-ukify", "kmod", "util-linux", "binutils", "python3", "alsa-lib", "alsa-ucm"),
+            "arch": (fwname, "systemd", "dracut", "systemd-ukify", "kmod", "util-linux", "binutils", "python", "alsa-lib", "alsa-ucm-conf"),
         }[fmt]
         add(support, v["SUPPORT_VERSION"], v["SUPPORT_REVISION"], anyarch, "support", ("support",), deps, "support")
     if krel:
@@ -75,12 +80,12 @@ def package_plan(fmt, payload):
         elif fmt == "rpm":
             core, mods, devel = ("kernel-gaokun3-core", "kernel-gaokun3-modules", "kernel-gaokun3-devel")
             add(mods, version, rel, arch, "modules", ("kernel-modules",), ("kmod",), "refresh",
-                ("installonlypkg(kernel)", f"kernel-modules-uname-r = {krel}"))
+                ("installonlypkg(kernel)", f"gaokun3-kernel-modules-uname-r({krel})"))
             add(core, version, rel, arch, "kernel", ("kernel-core",), (f"{mods} = {vr}", support, fwname), "kernel",
-                ("installonlypkg(kernel)", f"kernel-uname-r = {krel}"))
+                ("installonlypkg(kernel)", f"gaokun3-kernel-uname-r({krel})"))
             add("kernel-gaokun3", version, rel, arch, "tracking", deps=(f"{core} = {vr}",))
             add(devel, version, rel, arch, "headers", ("kernel-devel",), ("gcc", "make", "glibc-devel", "binutils", "elfutils-libelf-devel", "openssl-devel"),
-                provides=("installonlypkg(kernel)", f"kernel-devel-uname-r = {krel}"))
+                provides=("installonlypkg(kernel)", f"gaokun3-kernel-devel-uname-r({krel})"))
         else:
             # A normal rolling linux package would remove previous modules on upgrade.
             # Versioned payload names allow the previous UKI AND modules to coexist.
@@ -93,7 +98,12 @@ def package_plan(fmt, payload):
     return items, krel, fwver
 
 
-REFRESH = "if [ -x /usr/sbin/gaokun3-uki ]; then /usr/sbin/gaokun3-uki sync; fi"
+REFRESH = "if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki sync; fi"
+UCM_REFRESH = 'if [ "${GAOKUN3_UKI_DEFER:-0}" != 1 ] && [ -x /usr/libexec/gaokun3/ucm-alias ]; then /usr/libexec/gaokun3/ucm-alias --all; fi'
+UCM_REMOVE = "if [ -x /usr/libexec/gaokun3/ucm-alias ]; then /usr/libexec/gaokun3/ucm-alias --remove; fi"
+
+def guard(krel):
+    return f'if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki guard-remove {krel}; elif [ "$(uname -r)" = "{krel}" ]; then echo "Refusing to remove the running kernel" >&2; exit 1; fi'
 
 
 def stage_item(item, payload, stage, fmt):
@@ -116,7 +126,19 @@ Target = usr/share/gaokun3/support-version
 [Action]
 Description = Refresh Gaokun3 unified kernel images
 When = PostTransaction
-Exec = /usr/sbin/gaokun3-uki sync
+Exec = /usr/bin/gaokun3-uki sync
+""")
+        (hook.parent / "05-gaokun3-kernel-remove.hook").write_text("""[Trigger]
+Type = Path
+Operation = Remove
+Target = usr/lib/modules/*/gaokun3-kernel
+
+[Action]
+Description = Protect the running Gaokun3 kernel and boot entry
+When = PreTransaction
+Exec = /usr/bin/gaokun3-uki guard-remove-paths
+NeedsTargets
+AbortOnFail
 """)
     if not item["roots"]:
         # An explicit metapackage marker (no runtime payload or headers).
@@ -143,13 +165,19 @@ def deb(item, stage, out, krel):
     if hook:
         if hook == "support":
             (control / "triggers").write_text("interest-noawait gaokun3-uki-refresh\n")
-            script = '#!/bin/sh\nset -e\ncase "$1" in\n  configure) dpkg-trigger --no-await gaokun3-uki-refresh ;;\n  triggered) ' + REFRESH + ' ;;\nesac\n'
+            script = '#!/bin/sh\nset -e\ncase "$1" in\n  configure) ' + UCM_REFRESH + '; dpkg-trigger --no-await gaokun3-uki-refresh ;;\n  triggered) ' + REFRESH + ' ;;\nesac\n'
         else:
             script = '#!/bin/sh\nset -e\nif [ "$1" = configure ]; then dpkg-trigger --no-await gaokun3-uki-refresh; fi\n'
         (control / "postinst").write_text(script)
         (control / "postinst").chmod(0o755)
+    if item["role"] in ("kernel", "modules"):
+        (control / "prerm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] || [ "$1" = deconfigure ]; then ' + guard(krel) + '; fi\n')
+        (control / "prerm").chmod(0o755)
+    if hook == "support":
+        (control / "prerm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ]; then ' + UCM_REMOVE + '; fi\n')
+        (control / "prerm").chmod(0o755)
     if hook == "kernel":
-        (control / "postrm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] && [ -x /usr/sbin/gaokun3-uki ]; then /usr/sbin/gaokun3-uki remove ' + krel + '; fi\n')
+        (control / "postrm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove ' + krel + '; fi\n')
         (control / "postrm").chmod(0o755)
     pkg = out / f"{item['name']}_{ver}_{item['arch']}.deb"
     run("dpkg-deb", "--root-owner-group", "-Zxz", "--build", stage, pkg)
@@ -171,9 +199,13 @@ def rpm(item, stage, out, krel, work):
     fields += ["%description", f"Gaokun3 {item['role']} package.", "%prep", "%build", "%install",
                "mkdir -p %{buildroot}", f"cp -a {shell_quote(stage)}/. %{{buildroot}}/"]
     if item["hook"]:
-        fields += ["%posttrans", REFRESH]
+        fields += ["%posttrans", (UCM_REFRESH + "\n" if item["hook"] == "support" else "") + REFRESH]
+    if item["role"] in ("kernel", "modules"):
+        fields += ["%preun", guard(krel)]
+    if item["hook"] == "support":
+        fields += ["%preun", 'if [ "$1" = 0 ]; then ' + UCM_REMOVE + '; fi']
     if item["hook"] == "kernel":
-        fields += ["%postun", f'if [ ! -f /usr/lib/modules/{krel}/vmlinuz ] && [ -x /usr/sbin/gaokun3-uki ]; then /usr/sbin/gaokun3-uki remove {krel}; fi']
+        fields += ["%postun", f'if [ ! -f /usr/lib/modules/{krel}/vmlinuz ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove {krel}; fi']
     fields += ["%files", "%defattr(-,root,root,-)"]
     # Explicit files and links, no ownership of unrelated distro directories.
     for p in files_in(stage):
@@ -205,10 +237,13 @@ def arch_package(item, stage, out, krel, work):
               f"pkgdesc={shell_quote('Gaokun3 ' + item['role'] + ' package')}", f"arch=('{item['arch']}')",
               "license=('custom:Gaokun3 provenance' )" if item["role"] in ("firmware", "support") else "license=('GPL-2.0-only')",
               f"depends=({deps})", f"backup=({configs})", "options=('!strip' '!debug' '!lto' '!buildflags' '!zipman')"]
-    if item["hook"]:
-        script = f"post_install() {{ {REFRESH}; }}\npost_upgrade() {{ {REFRESH}; }}\n"
-        if item["hook"] == "kernel":
-            script += f"post_remove() {{ if [ -x /usr/sbin/gaokun3-uki ]; then /usr/sbin/gaokun3-uki remove {krel}; fi; }}\n"
+    if item["hook"] in ("support", "kernel"):
+        # Refresh UKIs only in the PostTransaction hook, after all packages
+        # are installed. A per-package post_install is too early.
+        if item["hook"] == "support":
+            script = f"post_install() {{ {UCM_REFRESH}; }}\npost_upgrade() {{ {UCM_REFRESH}; }}\npre_remove() {{ {UCM_REMOVE}; }}\n"
+        else:
+            script = f"post_remove() {{ if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove {krel}; fi; }}\n"
         (build / "package.install").write_text(script)
         fields += ["install=package.install"]
     fields += ["package() {", f'    cp -a {shell_quote(stage)}/. "$pkgdir"/', "}"]

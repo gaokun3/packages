@@ -2,6 +2,8 @@
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "$0")" && pwd)"
 . "$HERE/versions.env"
+KERNEL_REVISION="${PLATFORM_KERNEL_REVISION:-$KERNEL_REVISION}"
+[[ "$KERNEL_REVISION" =~ ^[1-9][0-9]*$ ]]
 mode="${1:-all}"
 out="$(realpath -m "${2:-$HERE/../out/platform-payload}")"
 work="$(realpath -m "${PLATFORM_WORK:-$HERE/../out/platform-work}")"
@@ -55,7 +57,7 @@ build_kernel() {
     ln -s "/usr/src/linux-headers-$kver" "$out/kernel-devel/usr/lib/modules/$kver/build"
     # Smoke-test the prepared build directory; never ship the smoke-test module.
     mkdir -p "$work/extmod"
-    printf '#include <linux/module.h>\nstatic int __init smoke(void) { return 0; }\nstatic void __exit leave(void) {}\nmodule_init(smoke); module_exit(leave); MODULE_LICENSE("GPL");\n' > "$work/extmod/smoke.c"
+    printf '#include <linux/module.h>\nstatic int __init smoke(void) { return 0; }\nstatic void __exit leave(void) {}\nmodule_init(smoke); module_exit(leave); MODULE_LICENSE("GPL"); MODULE_DESCRIPTION("Gaokun3 external module build smoke test");\n' > "$work/extmod/smoke.c"
     printf 'obj-m := smoke.o\n' > "$work/extmod/Makefile"
     make -C "$hdr" ARCH=arm64 M="$work/extmod" modules
     test -s "$work/extmod/smoke.ko"
@@ -88,7 +90,7 @@ build_firmware() {
 build_support() {
     local d="$out/support" b="$HERE/board"
     rm -rf "$d"
-    install -Dm0755 "$HERE/uki/gaokun3-uki" "$d/usr/sbin/gaokun3-uki"
+    install -Dm0755 "$HERE/uki/gaokun3-uki" "$d/usr/bin/gaokun3-uki"
     install -Dm0755 "$HERE/uki/90-gaokun3-uki.install" "$d/usr/lib/gaokun3/90-gaokun3-uki.install"
     install -Dm0644 "$b/dracut/90-gaokun3.conf" "$d/etc/dracut.conf.d/90-gaokun3.conf"
     install -Dm0644 "$b/fingerprint/10-gaokun.conf" "$d/etc/systemd/system/fprintd.service.d/10-gaokun.conf"
@@ -104,7 +106,12 @@ build_support() {
     for f in HUAWEI-Gaokun3.conf HUAWEI-Gaokun3-HiFi.conf; do
         install -Dm0644 "$b/audio/$f" "$d/usr/share/alsa/ucm2/Qualcomm/sc8280xp/$f"
     done
-    # Do not claim the distro-owned shared SC8280XP UCM dispatcher.
+    # Register the real card-specific alias without replacing distro UCM files.
+    install -Dm0755 "$HERE/uki/ucm-alias" "$d/usr/libexec/gaokun3/ucm-alias"
+    install -Dm0644 "$HERE/uki/90-gaokun3-ucm.rules" "$d/usr/lib/udev/rules.d/90-gaokun3-ucm.rules"
+    install -Dm0644 "$HERE/uki/gaokun3-ucm.service" "$d/usr/lib/systemd/system/gaokun3-ucm.service"
+    mkdir -p "$d/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../gaokun3-ucm.service "$d/usr/lib/systemd/system/multi-user.target.wants/gaokun3-ucm.service"
     install -Dm0644 "$b/audio/sc8280xp.conf" "$d/usr/share/gaokun3/ucm2/sc8280xp.conf"
     install -Dm0644 "$HERE/README.md" "$d/usr/share/doc/gaokun3-support/README.md"
     printf '%s-%s\n' "$SUPPORT_VERSION" "$SUPPORT_REVISION" > "$d/usr/share/gaokun3/support-version"
