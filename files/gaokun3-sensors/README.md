@@ -1,5 +1,7 @@
 # Gaokun3 sensor configuration
 
+**English** · [简体中文](README.zh-CN.md)
+
 These device files are migrated unchanged from gaokun3/build's board/sensors
 profile at 1553e0de6634289c096d9402b2c3b7bd8b4291ed. The package supplies the
 sensor registry/configuration, SoC identity, daemon drop-in and udev rule.

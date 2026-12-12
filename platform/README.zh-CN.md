@@ -1,0 +1,57 @@
+# Gaokun3 平台包
+
+[English](https://github.com/gaokun3/packages/blob/main/platform/README.md) · **简体中文**
+
+内核、固件和板级支持在 [versions.env](versions.env) 中独立管理版本。源码来自 [gaokun3/linux](https://github.com/gaokun3/linux) 和 [gaokun3/firmware](https://github.com/gaokun3/firmware/blob/main/README.zh-CN.md)。镜像构建器直接安装原生包。
+
+## 构建
+
+在原生 ARM64 Linux 环境中安装常用的内核构建依赖。Debian / Ubuntu 上需要 gcc、g++、make、bc、bison、flex、libssl-dev、libelf-dev、dwarves、kmod、git 和 zstd。另需 Python 3，RPM 和 Arch 打包需要 Docker。
+
+在 packages 仓库根目录执行以下命令。
+
+```bash
+./build.sh platform-payload all out/payload
+./build.sh platform-package deb out/payload out/platform-deb
+./build.sh platform-package rpm out/payload out/platform-rpm
+./build.sh platform-package arch out/payload out/platform-arch
+```
+
+`platform-payload` 也接受 `kernel`、`firmware`、`support` 和 `data`（固件与板级支持）。独立构建时使用干净的输出目录。同一内核版本重新发包需递增 `KERNEL_REVISION`。固件和板级支持各自维护修订号。Ubuntu 和 Debian 共用 ARM64 DEB。内核镜像、模块、DTB 和外部模块头文件来自同一次构建。
+
+| 内容 | Debian / Ubuntu | Fedora | Arch ARM |
+| --- | --- | --- | --- |
+| 跟踪最新运行时的包 | linux-gaokun3 | kernel-gaokun3 | linux-gaokun3 |
+| 内核镜像 | linux-image-KREL | kernel-gaokun3-core | linux-gaokun3-runtime-VERSION |
+| 模块 | linux-modules-KREL | kernel-gaokun3-modules | 随运行时包安装 |
+| 外部模块头文件 | linux-headers-KREL | kernel-gaokun3-devel | linux-gaokun3-headers-VERSION |
+| 固件 | firmware-gaokun3 | gaokun3-firmware | linux-firmware-gaokun3 |
+| 板级支持 | gaokun3-support | gaokun3-support | gaokun3-support |
+
+每份制品包含原生包、`manifest.json` 和 `SHA256SUMS`。构建流程用原生工具解包并逐字节校验，另行试编译外部模块。头文件按需安装。
+
+## 安装和升级
+
+挂载 `/boot/efi`，保留 `/etc/kernel/{cmdline,entry-token,install.conf}` 中的设备配置及 `layout=uki`。使用 apt、dnf 或 pacman 安装可信且版本匹配的运行时包。软件包事务通过 kernel-install 调用 gaokun3-uki。dracut 和 ukify 生成带版本号的 UKI，校验后才替换。固件和板级支持更新会刷新已安装内核的 UKI。
+
+Fedora 使用 installonly 包，Debian、Ubuntu 和 Arch 采用带版本号的运行时包名，保留旧模块与 UKI。不要移除运行中的内核及其模块。systemd-boot 原有选择策略保持不变。仅首次组装镜像时使用 `GAOKUN3_UKI_DEFER=1`，等待 EFI 系统分区和引导配置就绪后再执行钩子。Secure Boot 需要另行配置签名策略。
+
+通用固件覆盖文件位于 `/usr/lib/firmware/updates`，设备专用 DSP、GPU、音频和指纹文件沿用已有路径。固件包保留来源说明与原始 SHA256SUMS。厂商二进制文件的再分发条款尚未独立核实。蓝牙助手修改包内覆盖文件。RSCS.bin 与传感器配置包分开维护。板级支持包注册声卡专属 ALSA UCM 别名，保留发行版的共享分派配置。Fedora SELinux 和桌面设置由镜像管理。
+
+## CI 与验证
+
+[平台构建工作流](../.github/workflows/platform-packages.yml) 手动运行，与本地共用 `build.sh`。完整验证选择 `components=all` 和 `image_smoke=true`，在四个发行版的 GNOME 镜像上执行。发布另有独立工作流。
+
+1. 将 `IMAGE_BUILDER_COMMIT` 指向已审核的 build 提交，确保其 `build.env` 的内核 release、固件版本和板级支持版本与候选包匹配。必要时用测试分支。测试只在临时工作区内从 `platform/versions.env` 写入两个来源提交，正式镜像继续按已发布版本锁定来源。
+2. `PLATFORM_PACKAGES_DIR` 提供本地制品，跳过 Release 下载，保留来源与版本检查。每张一次性镜像验证线上签名源，线上版本与本地一致时重装跟踪包。
+3. 用独立的测试内核和固件修订版验证内核单独升级、旧内核保留、固件升级与降级、失败保护、卸载和索引清理。测试版本不会发布或混入普通制品。
+
+构建制品带有完整性校验。软件源签名由 repo 完成。旧版未受包管理的镜像需要单独验证迁移，硬件功能需要真机测试。
+
+## 发布
+
+确认需要发布后，把成功构建的运行编号、packages 源提交完整 SHA 和发布范围写入 [release.env](release.env)。可选 `all`、`kernel`、`firmware`、`support` 或 `data`。改动合入 `main` 即触发发布，在 `main` 手动运行也会读取同一文件。全量验证后可以只发布一个组件。
+
+发布流程复用已校验的正常包，核实版本和哈希，按组件创建 `kernel-v…`、`firmware-v…`、`support-v…`，不覆盖已有资产。每组包含三种包格式、`manifest.json` 和 `SHA256SUMS`。上传文件名用下划线替换 GitHub 可能改写的字符，清单保留原生文件名。
+
+按需将新标签和清单 SHA256 写入 `repo/releases.env`（在线升级）和 `build/build.env`（新镜像）。同时更新 build 中的来源提交和版本字段。详见[维护指南](https://github.com/gaokun3/.github/blob/main/MAINTENANCE.zh-CN.md)。

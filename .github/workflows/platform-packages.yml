@@ -146,7 +146,13 @@ jobs:
           sudo apt-get install -y curl git rsync parted dosfstools e2fsprogs zstd debootstrap debian-archive-keyring binutils python3
       - name: Build image
         run: |
+          # Test local artifacts against the reviewed source commits in this checkout.
+          # The image builder keeps separate pins for released packages.
+          . platform/versions.env
+          [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ && "$FIRMWARE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           cd image-builder
+          sed -i -e "s/^KERNEL_COMMIT=.*/KERNEL_COMMIT=$KERNEL_COMMIT/" \
+                 -e "s/^PLATFORM_FIRMWARE_COMMIT=.*/PLATFORM_FIRMWARE_COMMIT=$FIRMWARE_COMMIT/" build.env
           sudo ./build.sh rootfs "$DISTRO" gnome
           sudo env PLATFORM_PACKAGES_DIR="$GITHUB_WORKSPACE/platform-artifacts" SKIP_COMPRESS=1 ./build.sh image "$DISTRO" gnome
       - name: Verify package installation and upgrade

@@ -1,6 +1,8 @@
 # Gaokun3 platform packages
 
-Kernel, firmware and hardware support have independent versions in versions.env. The pinned kernel is from gaokun3/linux; the pinned firmware snapshot is on gaokun3/build:firmware-source. The image builder installs these packages; it does not compile the kernel or copy firmware.
+**English** · [简体中文](https://github.com/gaokun3/packages/blob/main/platform/README.zh-CN.md)
+
+Kernel, firmware and hardware support have independent versions in versions.env. The pinned kernel is from gaokun3/linux; the firmware snapshot comes from [gaokun3/firmware](https://github.com/gaokun3/firmware). The image builder installs these packages; it does not compile the kernel or copy firmware.
 
 ## Build
 
@@ -34,7 +36,7 @@ The firmware uses /usr/lib/firmware/updates for generic overrides and the existi
 
 ## CI and validation
 
-The manual build workflow runs the same build.sh commands and uploads native package artifacts; publication is a separate explicit workflow. Full image validation requires components=all and image_smoke=true. Each of the four targets uses GNOME. Before testing a new version, set IMAGE_BUILDER_COMMIT to a reviewed build commit whose build.env matches the candidate kernel and firmware commits, kernel release, firmware version and support version. A test branch can carry those values before publication. PLATFORM_PACKAGES_DIR bypasses the Release download and retains the checks against those values. Each disposable image checks its signed online source and reinstalls the tracking package when the public version matches the installed candidate. The kernel and firmware upgrade tests use separate local fixtures. The workflow builds a real second kernel release and a firmware revision in a separate test payload, checks all four distro images, and exercises kernel-only upgrade, firmware upgrade/downgrade and removal, including generated index cleanup. Test fixture versions are never released or mixed into normal artifacts. The image checks do not establish physical hardware functionality.
+The manual build workflow runs the same build.sh commands and uploads native package artifacts; publication is a separate explicit workflow. Full image validation requires components=all and image_smoke=true. Each of the four targets uses GNOME. Before testing a new version, set IMAGE_BUILDER_COMMIT to a reviewed build commit whose build.env matches the candidate kernel release, firmware version and support version. The test sets the two source commits in its temporary checkout from platform/versions.env. Public images keep their own released source pins. A test branch can carry those values before publication. PLATFORM_PACKAGES_DIR bypasses the Release download and retains the checks against those values. Each disposable image checks its signed online source and reinstalls the tracking package when the public version matches the installed candidate. The kernel and firmware upgrade tests use separate local fixtures. The workflow builds a real second kernel release and a firmware revision in a separate test payload, checks all four distro images, and exercises kernel-only upgrade, firmware upgrade/downgrade and removal, including generated index cleanup. Test fixture versions are never released or mixed into normal artifacts. The image checks do not establish physical hardware functionality.
 
 Artifacts are integrity-checked, not signed repository metadata. Existing unmanaged legacy images need separate migration testing.
 

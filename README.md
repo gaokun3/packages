@@ -1,6 +1,8 @@
 # gaokun3/packages
 
-Native ARM64 kernel, firmware, board support and userspace packages for Huawei MateBook E Go (Gaokun3 / SC8280XP) across Ubuntu 26.04, Debian 14 (`forky`), Fedora 45 and rolling Arch Linux ARM. [gaokun3/linux](https://github.com/gaokun3/linux) supplies the kernel source; [gaokun3/build](https://github.com/gaokun3/build) assembles images from pinned package releases.
+**English** · [简体中文](README.zh-CN.md)
+
+Native ARM64 kernel, firmware, board support and userspace packages for Huawei MateBook E Go (Gaokun3 / SC8280XP) across Ubuntu 26.04, Debian 14 (`forky`), Fedora 45 and rolling Arch Linux ARM. [gaokun3/linux](https://github.com/gaokun3/linux) supplies the kernel source. [gaokun3/firmware](https://github.com/gaokun3/firmware) supplies firmware snapshots. [gaokun3/build](https://github.com/gaokun3/build) assembles images from pinned package releases.
 
 ## Platform packages
 
@@ -50,5 +52,4 @@ the firmware path and the precedence of local overrides.
 
 For a config-only build, run ./scripts/build-sensors-config.sh deb|rpm|arch OUT_DIR
 in the matching packaging environment. The config release is separate from the
-userspace bundle: bump files/gaokun3-sensors/VERSION for a new release. A release's
-assets are never overwritten.
+userspace bundle: bump files/gaokun3-sensors/VERSION for a new release. Merging that version bump into main triggers publication. A manual run of the sensor workflow on main also attempts publication. Existing release assets are never overwritten.
