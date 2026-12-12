@@ -9,3 +9,8 @@
 - Keep full upgrade tests separate from normal package output. Never release test-only versions. Do not publish unless explicitly requested.
 - Do not overwrite distro-owned firmware or configuration. Preserve user boot configuration and a previous kernel with its matching modules.
 - Keep README.md focused on current usage, not development logs. A successful build is not proof of hardware functionality.
+
+## Signed distribution
+
+- Maintain the gaokun3-userspace dependency sets in userspace.json. Bump the metapackage version when dependencies change. Keep Ubuntu and Debian builds separate. Debian and Arch use the distro sensor proxy via gaokun3-sensors-config.
+- Publish immutable inputs separately. Select their digests in gaokun3/repo and test resolution, upgrades and rollback before changing a release channel. Never put signing keys in this repository.

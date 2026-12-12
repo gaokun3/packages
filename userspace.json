@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "common": ["gaokun3-sensors-config", "libcamera-gaokun", "qcom-va-driver"],
+  "ubuntu": ["hexagonrpcd", "libssc2", "iio-sensor-proxy", "libfprint-2-2", "libspa-0.2-libcamera"],
+  "debian": ["hexagonrpcd", "libssc2", "libfprint-2-2", "libspa-0.2-libcamera"],
+  "fedora": ["pd-mapper", "hexagonrpc", "libssc", "iio-sensor-proxy", "libfprint", "pipewire-plugin-libcamera"],
+  "arch": ["qrtr", "pd-mapper", "hexagonrpc", "libssc", "libfprint", "pipewire-libcamera"]
+}
