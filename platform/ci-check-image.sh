@@ -8,6 +8,7 @@ kver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["kernel_
 mnt="$(mktemp -d)"
 loop=""
 cleanup() {
+    if [[ "$distro" == arch ]]; then umount "$mnt/root/dev" 2>/dev/null || true; fi
     umount "$mnt/esp" 2>/dev/null || true
     umount "$mnt/root" 2>/dev/null || true
     if [[ -n "$loop" ]]; then losetup -d "$loop" || true; fi
@@ -41,6 +42,12 @@ done
 case "$distro" in
     ubuntu|debian) chroot "$root" dpkg-query -W "linux-image-$kver" "linux-modules-$kver" linux-gaokun3 firmware-gaokun3 gaokun3-support ;;
     fedora) chroot "$root" rpm -q kernel-gaokun3 kernel-gaokun3-core kernel-gaokun3-modules gaokun3-firmware gaokun3-support ;;
-    arch) chroot "$root" pacman --config /dev/null -Q linux-gaokun3 "linux-gaokun3-runtime-${kver/-gaokun3-/-}" linux-firmware-gaokun3 gaokun3-support ;;
+    arch)
+        # Read the local database without opening signed sync databases before first boot.
+        # The on-disk /dev directory is empty in this read-only inspection chroot.
+        mount --bind /dev "$root/dev"
+        mount --make-private "$root/dev"
+        chroot "$root" pacman --config /dev/null -Q linux-gaokun3 "linux-gaokun3-runtime-${kver/-gaokun3-/-}" linux-firmware-gaokun3 gaokun3-support
+        ;;
 esac
 echo "Verified package database, runtime files, no headers and UKI sections for $distro $kver"
