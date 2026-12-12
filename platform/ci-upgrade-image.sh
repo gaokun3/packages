@@ -77,7 +77,10 @@ case "$distro" in
     arch)
         unit="$mnt/etc/systemd/system/gaokun3-pacman-init.service"
         test -L "$mnt/etc/systemd/system/multi-user.target.wants/gaokun3-pacman-init.service"
-        test -z "$(find "$mnt/etc/pacman.d/gnupg" -mindepth 1 -print -quit)"
+        if [[ -n "$(find "$mnt/etc/pacman.d/gnupg" -mindepth 1 -print -quit)" ]]; then
+            echo "The image already contains Pacman keyring state before first boot" >&2
+            exit 1
+        fi
         fingerprint="$(sed -n 's|^ExecStart=/usr/lib/gaokun3/pacman-init ||p' "$unit")"
         [[ "$fingerprint" =~ ^[0-9A-F]{40}$ ]]
         run /usr/lib/gaokun3/pacman-init "$fingerprint"

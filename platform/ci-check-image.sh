@@ -41,6 +41,6 @@ done
 case "$distro" in
     ubuntu|debian) chroot "$root" dpkg-query -W "linux-image-$kver" "linux-modules-$kver" linux-gaokun3 firmware-gaokun3 gaokun3-support ;;
     fedora) chroot "$root" rpm -q kernel-gaokun3 kernel-gaokun3-core kernel-gaokun3-modules gaokun3-firmware gaokun3-support ;;
-    arch) chroot "$root" pacman -Q linux-gaokun3 "linux-gaokun3-runtime-${kver/-gaokun3-/-}" linux-firmware-gaokun3 gaokun3-support ;;
+    arch) chroot "$root" pacman --config /dev/null -Q linux-gaokun3 "linux-gaokun3-runtime-${kver/-gaokun3-/-}" linux-firmware-gaokun3 gaokun3-support ;;
 esac
 echo "Verified package database, runtime files, no headers and UKI sections for $distro $kver"
