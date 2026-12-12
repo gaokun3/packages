@@ -73,7 +73,7 @@ install_selected() {
         files+=("/tmp/gaokun3-upgrade-test/$(basename "$src")")
     done <<< "$selected"
     case "$distro" in
-        ubuntu|debian) run apt-get install -y --no-download --no-install-recommends "${files[@]}" ;;
+        ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- install -y --no-install-recommends "${files[@]}" ;;
         fedora) run dnf5 --disable-repo="*" -y --setopt=install_weak_deps=False --setopt=installonly_limit=3 install "${files[@]}" ;;
         arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -U --noconfirm "${files[@]}" ;;
         *) exit 2 ;;
@@ -129,7 +129,7 @@ mv "$dtb.ci-hidden" "$dtb"
 test "$old_hash" = "$(hashfile "$old_uki")"
 echo "==> Remove only the validation kernel and its tracking package"
 case "$distro" in
-    ubuntu|debian) run apt-get remove -y --no-download linux-gaokun3 "linux-image-$new" "linux-modules-$new" ;;
+    ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- remove -y linux-gaokun3 "linux-image-$new" "linux-modules-$new" ;;
     fedora)
         evr="$(python3 -c 'import json,sys; print(next(p["version"] for p in json.load(open(sys.argv[1]))["packages"] if p["role"]=="kernel"))' "$fixtures/kernel/manifest.json")"
         run dnf5 --disable-repo="*" -y --setopt=clean_requirements_on_remove=False remove kernel-gaokun3 "kernel-gaokun3-core-$evr.aarch64" "kernel-gaokun3-modules-$evr.aarch64"
