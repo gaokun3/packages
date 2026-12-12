@@ -3,8 +3,8 @@ set -euo pipefail
 fmt="$1"
 payload="$(realpath "$2")"
 out="$(realpath -m "$3")"
-revision="${4:-}"
-fwrevision="${5:-}"
+revision="${PLATFORM_KERNEL_REVISION:-}"
+fwrevision="${PLATFORM_FIRMWARE_REVISION:-}"
 here="$(cd -- "$(dirname -- "$0")" && pwd)"
 mkdir -p "$out"
 case "$fmt" in

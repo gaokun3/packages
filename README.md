@@ -29,6 +29,10 @@ sudo ./build.sh arch
 
 Outputs are written to `out/<distro>/` along with `SHA256SUMS`. GitHub Actions (`.github/workflows/build-packages.yml`) builds all four targets on `ubuntu-26.04-arm` and optionally publishes per-distro tarballs (`gaokun3-packages-<distro>-arm64.tar.gz`) + `SHA256SUMS` to a GitHub Release.
 
+## Kernel, firmware and hardware support
+
+See [platform/README.md](platform/README.md) for the independent native platform packages. Build them with `./build.sh platform-payload` and `./build.sh platform-package`. The image builder consumes the resulting runtime packages; headers are optional.
+
 ## Gaokun3 sensor configuration
 
 The separate **gaokun3-sensors-config** package owns the Gaokun3 SSC data,
