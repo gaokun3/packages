@@ -1,12 +1,6 @@
 name: Build Gaokun3 platform packages
 
 on:
-  push:
-    branches: [platform-packaging]
-    paths:
-      - 'platform/**'
-      - 'build.sh'
-      - '.github/workflows/platform-packages.yml'
   workflow_dispatch:
     inputs:
       components:
@@ -37,8 +31,8 @@ jobs:
     outputs:
       validate: ${{ steps.settings.outputs.validate }}
     env:
-      COMPONENTS: ${{ inputs.components || 'all' }}
-      VALIDATE: ${{ github.event_name == 'push' || (inputs.components == 'all' && inputs.image_smoke) }}
+      COMPONENTS: ${{ inputs.components }}
+      VALIDATE: ${{ inputs.components == 'all' && inputs.image_smoke }}
     steps:
       - uses: actions/checkout@v7
       - name: Install build tools

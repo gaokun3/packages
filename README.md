@@ -1,8 +1,16 @@
 # gaokun3/packages
 
-Native ARM64 userspace packages for Huawei MateBook E Go (Gaokun3 / SC8280XP) across Ubuntu 26.04, Debian 14 (`forky`), Fedora 45, and Arch Linux ARM.
+Native ARM64 kernel, firmware, board support and userspace packages for Huawei MateBook E Go (Gaokun3 / SC8280XP) across Ubuntu 26.04, Debian 14 (`forky`), Fedora 45 and rolling Arch Linux ARM. [gaokun3/linux](https://github.com/gaokun3/linux) supplies the kernel source; [gaokun3/build](https://github.com/gaokun3/build) assembles images from pinned package releases.
 
-## Included Packages
+## Platform packages
+
+- Kernel: native image, modules and optional external-module headers, built once for ARM64 and packaged as DEB (Ubuntu/Debian), RPM (Fedora) and Arch packages.
+- Firmware: device firmware and DSP companion; independent of kernel updates.
+- Support: hardware configuration and the shared UKI installation/update hook.
+
+See [platform/README.md](platform/README.md) for build commands, installation and upgrades. [Releases](https://github.com/gaokun3/packages/releases) provide independently versioned `kernel-v…`, `firmware-v…`, `support-v…`, `sensors-config-v…` and userspace packages. Headers are not needed for ordinary desktop use.
+
+## Userspace packages
 
 - **Sensors (SLPI / SSC)**:
   - `qrtr` (Arch ARM): Qualcomm IPC Router library and tools (`v1.2`).
@@ -29,9 +37,7 @@ sudo ./build.sh arch
 
 Outputs are written to `out/<distro>/` along with `SHA256SUMS`. GitHub Actions (`.github/workflows/build-packages.yml`) builds all four targets on `ubuntu-26.04-arm` and optionally publishes per-distro tarballs (`gaokun3-packages-<distro>-arm64.tar.gz`) + `SHA256SUMS` to a GitHub Release.
 
-## Kernel, firmware and hardware support
-
-See [platform/README.md](platform/README.md) for the independent native platform packages. Build them with `./build.sh platform-payload` and `./build.sh platform-package`. The image builder consumes the resulting runtime packages; headers are optional.
+Arch uses the upstream rolling bootstrap over HTTPS; normal distribution package signature checks are retained. Build workflows are manual, and package publication is explicit. A successful build does not prove physical hardware functionality.
 
 ## Gaokun3 sensor configuration
 

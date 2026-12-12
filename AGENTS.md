@@ -1,6 +1,7 @@
 # AGENTS.md
 
 - Keep the build direct, readable and reproducible on Linux. Prefer native distro tools and existing upstream scripts. No extra build framework or speculative abstraction.
+- Before adding code, services, hooks, workflow jobs or dependencies, check that they solve a demonstrated problem. Prefer the smallest maintainable fix, and defer speculative automation. Arch is rolling; use the current HTTPS bootstrap and normal distro package verification.
 - Use build.sh as the shared local and CI entry point. Keep versions and upstream source pins in packages.env or platform/versions.env.
 - Keep userspace packages and platform packages independent. Compile one ARM64 kernel payload; wrap it using native DEB, RPM and Arch tools.
 - Use bash with set -euo pipefail; scripts should fail on any unexpected error. Do not hide errors with pipelines or ignore missing test results.

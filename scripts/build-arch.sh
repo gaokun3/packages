@@ -20,12 +20,13 @@ mkdir -p "$WORKDIR/cache" "$WORKDIR/arch"
 WORKDIR="$(cd -- "$WORKDIR" && pwd)"
 OUT_DIR="$WORKDIR/arch"
 
-ARCH_TAR="$WORKDIR/cache/ArchLinuxARM-aarch64-latest.tar.gz"
-ARCH_BOOT="$WORKDIR/cache/arch-pkg-builder"
+ARCH_TAR="$WORKDIR/cache/https-ArchLinuxARM-aarch64-latest.tar.gz"
+ARCH_BOOT="$WORKDIR/cache/arch-pkg-builder-https"
 
 if [[ ! -s "$ARCH_TAR" ]]; then
   echo "==> Fetching Arch Linux ARM bootstrap rootfs"
-  curl -fL --retry 3 -o "$ARCH_TAR" "$ARCH_BOOTSTRAP_URL"
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$ARCH_TAR.part" "$ARCH_BOOTSTRAP_URL"
+  mv -f "$ARCH_TAR.part" "$ARCH_TAR"
 fi
 
 if [[ ! -x "$ARCH_BOOT/usr/bin/pacman" ]]; then
