@@ -43,7 +43,7 @@ jobs:
         id: settings
         run: |
           for script in platform/*.sh platform/uki/gaokun3-uki platform/uki/90-gaokun3-uki.install; do bash -n "$script"; done
-          python3 -m py_compile platform/package.py platform/uki/ucm-alias platform/board/bluetooth/patch-nvm-bdaddr.py
+          python3 -m py_compile platform/ci-install.py platform/package.py platform/uki/ucm-alias platform/board/bluetooth/patch-nvm-bdaddr.py
           python3 platform/test-ucm.py
           echo "validate=$VALIDATE" >> "$GITHUB_OUTPUT"
       - name: Build native payload
@@ -146,15 +146,14 @@ jobs:
           sudo apt-get install -y curl git rsync parted dosfstools e2fsprogs zstd debootstrap debian-archive-keyring binutils python3
       - name: Build image
         run: |
-          # Test local artifacts against the reviewed source commits in this checkout.
-          # The image builder keeps separate pins for released packages.
           . platform/versions.env
-          [[ "$KERNEL_COMMIT" =~ ^[0-9a-f]{40}$ && "$FIRMWARE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          cd image-builder
-          sed -i -e "s/^KERNEL_COMMIT=.*/KERNEL_COMMIT=$KERNEL_COMMIT/" \
-                 -e "s/^PLATFORM_FIRMWARE_COMMIT=.*/PLATFORM_FIRMWARE_COMMIT=$FIRMWARE_COMMIT/" build.env
-          sudo ./build.sh rootfs "$DISTRO" gnome
-          sudo env PLATFORM_PACKAGES_DIR="$GITHUB_WORKSPACE/platform-artifacts" SKIP_COMPRESS=1 ./build.sh image "$DISTRO" gnome
+          # Replace only the public kernel transaction in this disposable checkout.
+          sed -i -E '/^(linux|kernel)-gaokun3$/d' "image-builder/packages/$DISTRO/common.txt"
+          (cd image-builder && sudo ./build.sh rootfs "$DISTRO" gnome)
+          sudo unshare --mount --propagation private python3 platform/ci-install.py \
+            platform-artifacts "image-builder/out/rootfs/$DISTRO-gnome" "$DISTRO" \
+            "$KERNEL_COMMIT" "$FIRMWARE_COMMIT" "$KERNEL_REVISION" "$FIRMWARE_REVISION" "$SUPPORT_VERSION-$SUPPORT_REVISION"
+          (cd image-builder && sudo env SKIP_COMPRESS=1 ./build.sh image "$DISTRO" gnome)
       - name: Verify package installation and upgrade
         run: |
           set -euo pipefail
@@ -170,6 +169,7 @@ jobs:
           name: platform-image-check-${{ matrix.distro }}
           path: |
             image-builder/out/artifacts/*.manifest.txt
+            image-builder/out/artifacts/*.packages.txt
             upgrade-result.txt
           retention-days: 14
           if-no-files-found: warn

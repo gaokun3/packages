@@ -56,6 +56,9 @@ case "$distro" in
     ubuntu|debian)
         apt_opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/gaokun3.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any)
         run apt-get "${apt_opts[@]}" update
+        test -z "$(run apt-mark showhold | grep -E '^(hexagonrpcd|libssc2|libfprint-2-2|iio-sensor-proxy|libspa-0.2-libcamera)$' || true)"
+        run apt-get "${apt_opts[@]}" install -y --no-install-recommends --reinstall gaokun3-userspace gaokun3-sensors-config libssc2 libfprint-2-2 libspa-0.2-libcamera
+        run apt-get check
         available="$(run apt-cache "${apt_opts[@]}" madison linux-gaokun3 | awk 'NR==1 {print $3}')"
         installed="$(run dpkg-query -W -f='${Version}' linux-gaokun3)"
         if [[ "$available" == "$installed" ]]; then
@@ -64,6 +67,7 @@ case "$distro" in
         ;;
     fedora)
         dnf_opts=(-y --repo=gaokun3 --setopt=gaokun3.skip_if_unavailable=False)
+        run dnf5 "${dnf_opts[@]}" --refresh reinstall gaokun3-userspace gaokun3-sensors-config libssc libfprint pipewire-plugin-libcamera
         available="$(run dnf5 "${dnf_opts[@]}" --refresh repoquery --available --queryformat '%{version}-%{release}' kernel-gaokun3)"
         installed="$(run rpm -q --qf '%{VERSION}-%{RELEASE}' kernel-gaokun3)"
         if [[ "$available" == "$installed" ]]; then
@@ -80,8 +84,9 @@ case "$distro" in
         test -f "$mnt/etc/pacman.d/gnupg/gaokun3-ready"
         # Refresh only the signed project database, leaving distro databases as built.
         printf '[options]\nArchitecture = aarch64\n' > "$tmp/project.conf"
-        sed -n '/^\[gaokun3\]$/,$p' "$mnt/etc/pacman.conf" >> "$tmp/project.conf"
+        awk '/^\[gaokun3\]$/{active=1;print;next} /^\[/{active=0} active' "$mnt/etc/pacman.conf" >> "$tmp/project.conf"
         run pacman --config /tmp/gaokun3-upgrade-test/project.conf -Sy --noconfirm
+        run pacman -S --noconfirm gaokun3/gaokun3-userspace gaokun3/gaokun3-sensors-config gaokun3/libssc gaokun3/libfprint gaokun3/pipewire-libcamera
         available="$(run pacman -Sl gaokun3 | awk '$2=="linux-gaokun3" {print $3}')"
         installed="$(run pacman -Q linux-gaokun3 | awk '{print $2}')"
         if [[ "$available" == "$installed" ]]; then
@@ -92,6 +97,9 @@ case "$distro" in
     *) exit 2 ;;
 esac
 [[ -n "$available" && -n "$installed" ]]
+test -s "$mnt/usr/share/gaokun3/hexagonrpcd-root/sensors/registry/registry"
+test -s "$mnt/usr/lib/udev/rules.d/99-gaokun3-sensors.rules"
+echo "PASS: $distro signed userspace and sensor reinstall"
 echo "PASS: $distro signed platform repository, online=$available installed=$installed"
 rm "$mnt/etc/resolv.conf"
 if [[ -e "$tmp/resolv.conf" || -L "$tmp/resolv.conf" ]]; then
@@ -208,6 +216,9 @@ for index in alias alias.bin builtin.alias.bin builtin.bin dep dep.bin devname s
 done
 test ! -e "$mnt/boot/efi/EFI/Linux/$distro-$new.efi"
 test ! -e "$mnt/var/lib/gaokun3/uki/$new.sha256"
+# Restore tracking after the removal checks.
+install_selected "$(dirname "$manifest")" tracking
+verify_kernel "$old"
 rm -rf "$tmp"
 sync
 echo "PASS: $distro real kernel-only upgrade, previous kernel/UKI retention, firmware-only upgrade/downgrade UKI refresh, failed generation protection, versioned removal and index cleanup, no default headers"
