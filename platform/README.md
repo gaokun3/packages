@@ -34,6 +34,10 @@ The firmware uses /usr/lib/firmware/updates for generic overrides and the existi
 
 ## CI and validation
 
-The workflow runs the same build.sh commands, uploads native package artifacts, and does not publish releases. Full image validation is optional for manual builds. It builds a real second kernel release and a firmware revision in a separate test payload, checks all four distro images, and exercises kernel-only upgrade, firmware refresh and removal. Test fixture versions are never released or mixed into normal artifacts. The image checks do not establish physical hardware functionality.
+The build workflow runs the same build.sh commands and uploads native package artifacts; publication is a separate explicit workflow. Full image validation is optional for manual builds. It builds a real second kernel release and a firmware revision in a separate test payload, checks all four distro images, and exercises kernel-only upgrade, firmware refresh and removal. Test fixture versions are never released or mixed into normal artifacts. The image checks do not establish physical hardware functionality.
 
-Artifacts are integrity-checked, not signed repository metadata. Publish versioned release assets or signed repositories only after validation. Existing unmanaged legacy images need separate migration testing.
+Artifacts are integrity-checked, not signed repository metadata. Existing unmanaged legacy images need separate migration testing.
+
+## Publish
+
+After CI succeeds, set the successful normal platform build run ID, its exact source commit and the requested components (all, kernel, firmware, support or data) in release.env. Commit that explicit request to main, or run the Publish Gaokun3 platform packages workflow manually. It promotes the original checked binaries, verifies versions and checksums, and publishes separate kernel-v…, firmware-v… and support-v… releases without replacing existing assets. Test fixtures are excluded. Each release includes all three native formats, a manifest.json and SHA256SUMS. Asset filenames use underscores instead of characters GitHub may normalize; manifest.json preserves the native filename. The image builder pins the release manifests by SHA256 and downloads runtime packages only. Update only the corresponding release tag and manifest hash when a component changes.
