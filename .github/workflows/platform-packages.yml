@@ -42,8 +42,30 @@ jobs:
           bash -n platform/build-payload.sh
           bash -n platform/uki/gaokun3-uki
           bash -n platform/uki/90-gaokun3-uki.install
-          python3 -m py_compile platform/package.py
+          python3 -m py_compile platform/package.py platform/uki/ucm-alias
+          bash -n platform/ci-package.sh
+          bash -n platform/ci-upgrade-image.sh
+          python3 platform/test-ucm.py
+      - name: Reuse the previously successful immutable kernel payload
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . platform/versions.env
+          if [[ "$KERNEL_COMMIT" = 4b316f81eb1a3ceb8cc66327746c4ce956fd4311 && "$KERNEL_REVISION" = 1 ]] &&
+             [[ "$(gh run view 48837124239 --repo gaokun3/packages --json headSha --jq .headSha)" = 11340efdf5ea4dbeef0bc1bc5050ef0d56589518 ]] &&
+             gh api repos/gaokun3/packages/actions/runs/48837124239/jobs --jq '.jobs[] | select(.name=="kernel" and .conclusion=="success") | .id' | grep -qx 150166790656 &&
+             gh run download 48837124239 --repo gaokun3/packages --name platform-kernel-payload --dir reuse &&
+             [[ "$(tar -I zstd -xOf reuse/kernel-payload.tar.zst ./kernel.commit)" = "$KERNEL_COMMIT" ]] &&
+             [[ "$(tar -I zstd -xOf reuse/kernel-payload.tar.zst ./kernel.release)" = 7.4.0-rc6-gaokun3-1 ]]; then
+            mv reuse/kernel-payload.tar.zst .
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+            echo "Reused previously compiled kernel and headers, not a synthetic version"
+          else
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Compile native ARM64 kernel, modules and external-module headers
+        if: steps.reuse.outputs.restored != 'true'
         run: |
           platform/build-payload.sh kernel "$PWD/payload"
           tar --numeric-owner -I 'zstd -T0 -3' -cf kernel-payload.tar.zst -C payload .
@@ -65,6 +87,7 @@ jobs:
         run: |
           platform/build-payload.sh data "$PWD/payload"
           python3 -m py_compile platform/board/bluetooth/patch-nvm-bdaddr.py
+          python3 platform/test-ucm.py
           tar --numeric-owner -I 'zstd -T0 -3' -cf data-payload.tar.zst -C payload .
       - name: Quick DEB packaging and unpack verification
         run: python3 platform/package.py deb "$PWD/payload" "$PWD/data-deb"
@@ -115,29 +138,8 @@ jobs:
           for f in input/*/*.tar.zst; do
             tar --no-same-owner -I zstd -xf "$f" -C payload
           done
-      - name: Build and unpack DEB packages (shared Ubuntu/Debian)
-        if: matrix.format == 'deb'
-        run: python3 platform/package.py deb "$PWD/payload" "$PWD/packaged"
-      - name: Build and unpack Fedora RPM packages
-        if: matrix.format == 'rpm'
-        run: |
-          docker run --rm -v "$PWD/platform:/src:ro" -v "$PWD/payload:/payload:ro" -v "$PWD/packaged:/out" \
-            registry.fedoraproject.org/fedora:45 bash -euc '
-              dnf5 -y install rpm-build cpio python3
-              python3 /src/package.py rpm /payload /out
-            '
-          sudo chown -R "$(id -u):$(id -g)" packaged
-      - name: Wrap and unpack ARM64 payloads using native pacman package tools
-        if: matrix.format == 'arch'
-        run: |
-          docker run --rm -v "$PWD/platform:/src:ro" -v "$PWD/payload:/payload:ro" -v "$PWD/packaged:/out" \
-            archlinux:base-devel bash -euc '
-              pacman -Syu --noconfirm --needed python libarchive
-              useradd -m builder
-              chown builder /out
-              runuser -u builder -- python /src/package.py arch /payload /out
-            '
-          sudo chown -R "$(id -u):$(id -g)" packaged
+      - name: Build and unpack native packages
+        run: platform/ci-package.sh "${{ matrix.format }}" "$PWD/payload" "$PWD/packaged"
       - name: Report package contents and sizes
         run: |
           (cd packaged && sha256sum -c SHA256SUMS)
@@ -160,9 +162,73 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  image-smoke:
-    needs: packages
+  kernel-upgrade:
     if: github.event_name == 'push' || (inputs.components == 'all' && inputs.image_smoke)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install kernel build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex gcc g++ make libssl-dev libelf-dev dwarves kmod zstd git rsync cpio
+      - name: Compile a real second kernel release (validation only)
+        run: |
+          . platform/versions.env
+          PLATFORM_KERNEL_REVISION="$((KERNEL_REVISION + 1))" platform/build-payload.sh kernel "$PWD/upgrade"
+          tar --numeric-owner -I 'zstd -T0 -3' -cf upgrade-kernel-payload.tar.zst -C upgrade .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-upgrade-kernel-payload
+          path: upgrade-kernel-payload.tar.zst
+          compression-level: 0
+          retention-days: 7
+
+  upgrade-packages:
+    needs: [kernel-upgrade, data]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - format: deb
+            runner: ubuntu-26.04-arm
+          - format: rpm
+            runner: ubuntu-26.04-arm
+          - format: arch
+            runner: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: platform-upgrade-kernel-payload
+          path: input/kernel
+      - uses: actions/download-artifact@v8
+        with:
+          name: platform-data-payload
+          path: input/data
+      - name: Produce independent upgrade fixtures (never release)
+        run: |
+          . platform/versions.env
+          mkdir -p kernel-payload firmware-payload upgrade-out/kernel upgrade-out/firmware
+          tar --no-same-owner -I zstd -xf input/kernel/upgrade-kernel-payload.tar.zst -C kernel-payload
+          tar --no-same-owner -I zstd -xf input/data/data-payload.tar.zst -C firmware-payload
+          rm -rf firmware-payload/support
+          printf '%s-%s\n' "$(cat firmware-payload/firmware.version)" "$((FIRMWARE_REVISION + 1))" > firmware-payload/firmware/usr/share/gaokun3/firmware-version
+          platform/ci-package.sh "${{ matrix.format }}" "$PWD/kernel-payload" "$PWD/upgrade-out/kernel" "$((KERNEL_REVISION + 1))"
+          platform/ci-package.sh "${{ matrix.format }}" "$PWD/firmware-payload" "$PWD/upgrade-out/firmware" "" "$((FIRMWARE_REVISION + 1))"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-upgrade-test-${{ matrix.format }}
+          path: upgrade-out/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  image-smoke:
+    needs: [packages, upgrade-packages]
+    if: always() && !cancelled() && needs.packages.result == 'success' && (github.event_name == 'push' || (inputs.components == 'all' && inputs.image_smoke))
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 120
     strategy:
@@ -182,13 +248,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: gaokun3/build
-          ref: 529c008602ef65b23947ee97fc1dd788518ea574
+          ref: 69e364377ade518e9cd2cbe5363cbb8724eb0efd
           path: image-builder
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: platform-${{ matrix.format }}
           path: platform-artifacts
+      - uses: actions/download-artifact@v8
+        if: needs.upgrade-packages.result == 'success'
+        with:
+          name: platform-upgrade-test-${{ matrix.format }}
+          path: upgrade-artifacts
       - name: Install image build tools
         run: |
           sudo apt-get update
@@ -203,9 +274,19 @@ jobs:
           img="$(find image-builder/out/artifacts -maxdepth 1 -name '*.img' -print -quit)"
           test -n "$img"
           sudo platform/ci-check-image.sh "$img" "${{ matrix.distro }}" platform-artifacts/manifest.json
+      - name: Verify real kernel-only upgrade, firmware-only refresh and removal
+        if: needs.upgrade-packages.result == 'success'
+        run: |
+          img="$(find image-builder/out/artifacts -maxdepth 1 -name '*.img' -print -quit)"
+          sudo platform/ci-upgrade-image.sh "$img" "${{ matrix.distro }}" platform-artifacts/manifest.json upgrade-artifacts | tee upgrade-result.txt
+          printf '\n## Upgrade lifecycle (%s)\n' "${{ matrix.distro }}" >> "$GITHUB_STEP_SUMMARY"
+          tail -n 1 upgrade-result.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: platform-image-check-${{ matrix.distro }}
-          path: image-builder/out/artifacts/*.manifest.txt
+          path: |
+            image-builder/out/artifacts/*.manifest.txt
+            upgrade-result.txt
           retention-days: 14
           if-no-files-found: error

@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Run only on the disposable CI image; never on an installed user's system.
+set -euo pipefail
+img="$(realpath "$1")"
+distro="$2"
+manifest="$(realpath "$3")"
+fixtures="$(realpath "$4")"
+old="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["kernel_release"])' "$manifest")"
+new="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["kernel_release"])' "$fixtures/kernel/manifest.json")"
+[[ "$old" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]]
+[[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]]
+[[ "$new" != "$old" && "${new%-*}" = "${old%-*}" ]]
+[[ "${new##*-}" -eq "$((${old##*-} + 1))" ]]
+mnt="$(mktemp -d)"
+loop=""
+cleanup() {
+    set +e
+    for p in dev/pts dev proc sys run boot/efi; do umount "$mnt/$p" 2>/dev/null || true; done
+    umount "$mnt" 2>/dev/null || true
+    [[ -z "$loop" ]] || losetup -d "$loop"
+    rmdir "$mnt" 2>/dev/null || true
+}
+trap cleanup EXIT
+loop="$(losetup --show -fP "$img")"
+udevadm settle || true
+for i in $(seq 1 20); do
+    [[ -b "${loop}p1" && -b "${loop}p2" ]] && break
+    sleep 0.2
+done
+mount "${loop}p2" "$mnt"
+mount "${loop}p1" "$mnt/boot/efi"
+mount --bind /dev "$mnt/dev"
+mount --make-private "$mnt/dev"
+mount --bind /dev/pts "$mnt/dev/pts"
+mount --make-private "$mnt/dev/pts"
+mount -t proc proc "$mnt/proc"
+mount -t sysfs sys "$mnt/sys"
+mount -t tmpfs tmpfs "$mnt/run"
+tmp="$mnt/tmp/gaokun3-upgrade-test"
+mkdir -p "$tmp"
+chmod 755 "$tmp"
+machine_id="$(systemd-id128 new)"
+run() { chroot "$mnt" /usr/bin/env -u GAOKUN3_UKI_DEFER LC_ALL=C MACHINE_ID="$machine_id" DEBIAN_FRONTEND=noninteractive "$@"; }
+if [[ "$distro" = arch ]]; then
+    awk '/^[[:space:]]*LocalFileSigLevel[[:space:]]*=/ {next} {print} /^\[options\]$/ {print "LocalFileSigLevel = Never"}' "$mnt/etc/pacman.conf" > "$tmp/pacman-local.conf"
+fi
+select_packages() {
+    python3 - "$1" "$2" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+base = Path(sys.argv[1])
+m = json.loads((base/"manifest.json").read_text())
+roles = set(sys.argv[2].split(","))
+selected = set()
+for p in m["packages"]:
+    if p["role"] not in roles:
+        continue
+    assert p["role"] not in selected and p["install"]
+    f = base / p["file"]
+    assert f.name == p["file"] and f.is_file() and not f.is_symlink()
+    assert f.stat().st_size == p["size"] and hashlib.sha256(f.read_bytes()).hexdigest() == p["sha256"]
+    selected.add(p["role"])
+    print(f)
+assert selected == roles, (selected, roles)
+PY
+}
+install_selected() {
+    local dir="$1" roles="$2" selected src
+    local -a files=()
+    selected="$(select_packages "$dir" "$roles")"
+    while IFS= read -r src; do
+        install -m0644 "$src" "$tmp/$(basename "$src")"
+        files+=("/tmp/gaokun3-upgrade-test/$(basename "$src")")
+    done <<< "$selected"
+    case "$distro" in
+        ubuntu|debian) run apt-get install -y --no-install-recommends "${files[@]}" ;;
+        fedora) run dnf5 -y --setopt=install_weak_deps=False --setopt=installonly_limit=3 install "${files[@]}" ;;
+        arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -U --noconfirm "${files[@]}" ;;
+        *) exit 2 ;;
+    esac
+}
+verify_kernel() {
+    local kver="$1" dir="$mnt/usr/lib/modules/$1" uki="$mnt/boot/efi/EFI/Linux/$distro-$1.efi"
+    test -s "$dir/vmlinuz"
+    test -d "$dir/kernel"
+    test -s "$dir/modules.dep"
+    test -s "$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb"
+    test -s "$uki"
+    test -s "$mnt/var/lib/gaokun3/uki/$kver.sha256"
+    test ! -e "$mnt/usr/src/linux-headers-$kver"
+    test ! -L "$dir/build"
+    local sections
+    sections="$(objdump -h "$uki")"
+    for section in .linux .initrd .dtb .cmdline .uname; do grep -Fq " $section " <<<"$sections"; done
+}
+hashfile() { sha256sum "$1" | cut -d' ' -f1; }
+verify_kernel "$old"
+old_uki="$mnt/boot/efi/EFI/Linux/$distro-$old.efi"
+old_hash="$(hashfile "$old_uki")"
+fw_before="$(cat "$mnt/usr/share/gaokun3/firmware-version")"
+support_before="$(cat "$mnt/usr/share/gaokun3/support-version")"
+roles=kernel,tracking
+[[ "$distro" = arch ]] || roles=kernel,modules,tracking
+echo "==> Kernel-only native upgrade $old -> $new"
+install_selected "$fixtures/kernel" "$roles"
+verify_kernel "$old"
+verify_kernel "$new"
+test "$old_hash" = "$(hashfile "$old_uki")"
+test "$fw_before" = "$(cat "$mnt/usr/share/gaokun3/firmware-version")"
+test "$support_before" = "$(cat "$mnt/usr/share/gaokun3/support-version")"
+old_stamp="$(cat "$mnt/var/lib/gaokun3/uki/$old.sha256")"
+new_stamp="$(cat "$mnt/var/lib/gaokun3/uki/$new.sha256")"
+echo "==> Firmware-only native upgrade"
+install_selected "$fixtures/firmware" firmware
+verify_kernel "$old"
+verify_kernel "$new"
+test "$fw_before" != "$(cat "$mnt/usr/share/gaokun3/firmware-version")"
+test "$old_stamp" != "$(cat "$mnt/var/lib/gaokun3/uki/$old.sha256")"
+test "$new_stamp" != "$(cat "$mnt/var/lib/gaokun3/uki/$new.sha256")"
+test "$support_before" = "$(cat "$mnt/usr/share/gaokun3/support-version")"
+# Failure before generation must not damage the known-good entry.
+dtb="$mnt/usr/lib/modules/$old/dtb/qcom/sc8280xp-huawei-gaokun3.dtb"
+old_hash="$(hashfile "$old_uki")"
+mv "$dtb" "$dtb.ci-hidden"
+if run gaokun3-uki rebuild; then
+    mv "$dtb.ci-hidden" "$dtb"; echo "Expected missing DTB failure" >&2; exit 1
+fi
+mv "$dtb.ci-hidden" "$dtb"
+test "$old_hash" = "$(hashfile "$old_uki")"
+echo "==> Remove only the validation kernel and its tracking package"
+case "$distro" in
+    ubuntu|debian) run apt-get remove -y linux-gaokun3 "linux-image-$new" "linux-modules-$new" ;;
+    fedora)
+        evr="$(python3 -c 'import json,sys; print(next(p["version"] for p in json.load(open(sys.argv[1]))["packages"] if p["role"]=="kernel"))' "$fixtures/kernel/manifest.json")"
+        run dnf5 -y --setopt=clean_requirements_on_remove=False remove kernel-gaokun3 "kernel-gaokun3-core-$evr.aarch64" "kernel-gaokun3-modules-$evr.aarch64"
+        ;;
+    arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -R --noconfirm linux-gaokun3 "linux-gaokun3-runtime-${new/-gaokun3-/-}" ;;
+esac
+verify_kernel "$old"
+test ! -e "$mnt/usr/lib/modules/$new/vmlinuz"
+test ! -e "$mnt/boot/efi/EFI/Linux/$distro-$new.efi"
+test ! -e "$mnt/var/lib/gaokun3/uki/$new.sha256"
+rm -rf "$tmp"
+sync
+echo "PASS: $distro real kernel-only upgrade, previous kernel/UKI retention, firmware-only UKI refresh, failed generation protection, versioned removal, no default headers"
