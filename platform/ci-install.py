@@ -131,6 +131,9 @@ if __name__ == "__main__":
     if root == Path("/") or root.name != distro + "-gnome" or not (root / "etc").is_dir():
         raise ValueError("Expected the CI GNOME rootfs")
     # The caller starts a private mount namespace which exits with this process.
+    # Pacman resolves the download cache against mountinfo inside the chroot.
+    # Give the target a visible root mount, as arch-chroot does.
+    subprocess.run(["mount", "--bind", root, root], check=True)
     for volume in ("dev", "dev/pts", "proc", "sys"):
         subprocess.run(["mount", "--bind", "/" + volume, root / volume], check=True)
     subprocess.run(["mount", "-t", "tmpfs", "tmpfs", root / "run"], check=True)
