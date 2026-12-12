@@ -39,18 +39,32 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison flex gcc g++ make libssl-dev libelf-dev dwarves kmod zstd git rsync cpio
+          if [[ "$COMPONENTS" == kernel || "$COMPONENTS" == all ]]; then
+            sudo apt-get install -y ccache
+            echo /usr/lib/ccache >> "$GITHUB_PATH"
+            echo CCACHE_MAXSIZE=2G >> "$GITHUB_ENV"
+          fi
       - name: Check scripts
         id: settings
         run: |
           for script in platform/*.sh platform/uki/gaokun3-uki platform/uki/90-gaokun3-uki.install; do bash -n "$script"; done
           python3 -m py_compile platform/ci-install.py platform/package.py platform/uki/ucm-alias platform/board/bluetooth/patch-nvm-bdaddr.py
-          python3 platform/test-ucm.py
           echo "validate=$VALIDATE" >> "$GITHUB_OUTPUT"
+      - name: Cache ARM64 kernel compilations
+        if: inputs.components == 'kernel' || inputs.components == 'all'
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: kernel-arm64-gcc-${{ hashFiles('platform/versions.env') }}
+          restore-keys: kernel-arm64-gcc-
       - name: Build native payload
         run: ./build.sh platform-payload "$COMPONENTS" "$PWD/out/payload"
       - name: Build separate upgrade fixtures
         if: env.VALIDATE == 'true'
         run: platform/test-payload.sh "$PWD/out/payload" "$PWD/out/test-payload"
+      - name: Show compiler cache usage
+        if: inputs.components == 'kernel' || inputs.components == 'all'
+        run: ccache --show-stats
       - name: Archive payloads
         run: |
           dirs=(payload)

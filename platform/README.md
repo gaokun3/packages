@@ -6,6 +6,8 @@ Kernel, firmware and hardware support have independent versions in versions.env.
 
 ## Build
 
+The kernel job reuses up to 2 GB of `ccache` compiler outputs across runs. Packaging, signing and upgrade checks use fresh outputs.
+
 On native ARM64 Linux, install the standard kernel build dependencies (gcc, g++, make, bc, bison, flex, libssl-dev, libelf-dev, dwarves, kmod, git and zstd on Debian/Ubuntu), Python 3, and Docker for RPM/Arch wrapping.
 
 ```bash

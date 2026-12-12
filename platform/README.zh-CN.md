@@ -6,6 +6,8 @@
 
 ## 构建
 
+内核任务通过 `ccache` 跨次复用最多 2 GB 的编译缓存。打包、签名和升级验证使用本次构建的产物。
+
 在原生 ARM64 Linux 环境中安装常用的内核构建依赖。Debian / Ubuntu 上需要 gcc、g++、make、bc、bison、flex、libssl-dev、libelf-dev、dwarves、kmod、git 和 zstd。另需 Python 3，RPM 和 Arch 打包需要 Docker。
 
 在 packages 仓库根目录执行以下命令。
