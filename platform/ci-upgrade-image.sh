@@ -97,7 +97,8 @@ case "$distro" in
     *) exit 2 ;;
 esac
 [[ -n "$available" && -n "$installed" ]]
-test -s "$mnt/usr/share/gaokun3/hexagonrpcd-root/sensors/registry/registry"
+# The empty registry marker is deliberately shipped as a zero-byte file.
+test -f "$mnt/usr/share/gaokun3/hexagonrpcd-root/sensors/registry/registry"
 test -s "$mnt/usr/lib/udev/rules.d/99-gaokun3-sensors.rules"
 echo "PASS: $distro signed userspace and sensor reinstall"
 echo "PASS: $distro signed platform repository, online=$available installed=$installed"
