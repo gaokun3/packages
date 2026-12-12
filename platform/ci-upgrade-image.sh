@@ -41,6 +41,63 @@ mkdir -p "$tmp"
 chmod 755 "$tmp"
 machine_id="$(systemd-id128 new)"
 run() { chroot "$mnt" /usr/bin/env -u GAOKUN3_UKI_DEFER LC_ALL=C MACHINE_ID="$machine_id" DEBIAN_FRONTEND=noninteractive "$@"; }
+# Use the installed client and its shipped trust policy on this disposable image.
+# The live channel can lag a candidate. Reinstall only an identical tracking
+# version so that a newer or older public kernel never replaces the test input.
+if [[ -e "$mnt/etc/resolv.conf" || -L "$mnt/etc/resolv.conf" ]]; then
+    mv "$mnt/etc/resolv.conf" "$tmp/resolv.conf"
+fi
+if [[ -s /run/systemd/resolve/resolv.conf ]]; then
+    cp /run/systemd/resolve/resolv.conf "$mnt/etc/resolv.conf"
+else
+    cp /etc/resolv.conf "$mnt/etc/resolv.conf"
+fi
+case "$distro" in
+    ubuntu|debian)
+        apt_opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/gaokun3.list -o Dir::Etc::sourceparts=- -o APT::Update::Error-Mode=any)
+        run apt-get "${apt_opts[@]}" update
+        available="$(run apt-cache "${apt_opts[@]}" madison linux-gaokun3 | awk 'NR==1 {print $3}')"
+        installed="$(run dpkg-query -W -f='${Version}' linux-gaokun3)"
+        if [[ "$available" == "$installed" ]]; then
+            run apt-get "${apt_opts[@]}" install -y --no-install-recommends --reinstall "linux-gaokun3=$installed"
+        fi
+        ;;
+    fedora)
+        dnf_opts=(-y --repo=gaokun3 --setopt=gaokun3.skip_if_unavailable=False)
+        available="$(run dnf5 "${dnf_opts[@]}" --refresh repoquery --available --queryformat '%{version}-%{release}' kernel-gaokun3)"
+        installed="$(run rpm -q --qf '%{VERSION}-%{RELEASE}' kernel-gaokun3)"
+        if [[ "$available" == "$installed" ]]; then
+            run dnf5 "${dnf_opts[@]}" reinstall "kernel-gaokun3-$installed.aarch64"
+        fi
+        ;;
+    arch)
+        unit="$mnt/etc/systemd/system/gaokun3-pacman-init.service"
+        test -L "$mnt/etc/systemd/system/multi-user.target.wants/gaokun3-pacman-init.service"
+        test -z "$(find "$mnt/etc/pacman.d/gnupg" -mindepth 1 -print -quit)"
+        fingerprint="$(sed -n 's|^ExecStart=/usr/lib/gaokun3/pacman-init ||p' "$unit")"
+        [[ "$fingerprint" =~ ^[0-9A-F]{40}$ ]]
+        run /usr/lib/gaokun3/pacman-init "$fingerprint"
+        test -f "$mnt/etc/pacman.d/gnupg/gaokun3-ready"
+        # Refresh only the signed project database, leaving distro databases as built.
+        printf '[options]\nArchitecture = aarch64\n' > "$tmp/project.conf"
+        sed -n '/^\[gaokun3\]$/,$p' "$mnt/etc/pacman.conf" >> "$tmp/project.conf"
+        run pacman --config /tmp/gaokun3-upgrade-test/project.conf -Sy --noconfirm
+        available="$(run pacman -Sl gaokun3 | awk '$2=="linux-gaokun3" {print $3}')"
+        installed="$(run pacman -Q linux-gaokun3 | awk '{print $2}')"
+        if [[ "$available" == "$installed" ]]; then
+            run pacman -S --noconfirm gaokun3/linux-gaokun3
+        fi
+        run gpgconf --homedir /etc/pacman.d/gnupg --kill all
+        ;;
+    *) exit 2 ;;
+esac
+[[ -n "$available" && -n "$installed" ]]
+echo "PASS: $distro signed platform repository, online=$available installed=$installed"
+rm "$mnt/etc/resolv.conf"
+if [[ -e "$tmp/resolv.conf" || -L "$tmp/resolv.conf" ]]; then
+    mv "$tmp/resolv.conf" "$mnt/etc/resolv.conf"
+fi
+
 if [[ "$distro" = arch ]]; then
     awk '/^[[:space:]]*LocalFileSigLevel[[:space:]]*=/ {next} {print} /^\[options\]$/ {print "LocalFileSigLevel = Never"}' "$mnt/etc/pacman.conf" > "$tmp/pacman-local.conf"
 fi
