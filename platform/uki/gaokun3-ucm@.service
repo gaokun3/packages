@@ -1,0 +1,7 @@
+[Unit]
+Description=Register Gaokun3 ALSA UCM alias for %I
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gaokun3/ucm-alias %I

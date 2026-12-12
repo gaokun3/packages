@@ -1,1 +1,1 @@
-SUBSYSTEM=="sound", KERNEL=="card[0-9]*", ACTION=="add", RUN+="/usr/libexec/gaokun3/ucm-alias %k"
+SUBSYSTEM=="sound", KERNEL=="controlC[0-9]*", ACTION=="add", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gaokun3-ucm@%k.service"

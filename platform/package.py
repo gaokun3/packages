@@ -37,8 +37,11 @@ def settings():
                   if line.strip() and not line.startswith("#"))
     if os.environ.get("PLATFORM_KERNEL_REVISION"):
         result["KERNEL_REVISION"] = os.environ["PLATFORM_KERNEL_REVISION"]
-    if not re.fullmatch(r"[1-9][0-9]*", result["KERNEL_REVISION"]):
-        raise ValueError("Invalid kernel revision")
+    if os.environ.get("PLATFORM_FIRMWARE_REVISION"):
+        result["FIRMWARE_REVISION"] = os.environ["PLATFORM_FIRMWARE_REVISION"]
+    for key in ("KERNEL_REVISION", "FIRMWARE_REVISION", "SUPPORT_REVISION"):
+        if not re.fullmatch(r"[1-9][0-9]*", result[key]):
+            raise ValueError("Invalid revision: " + key)
     return result
 
 
@@ -55,15 +58,23 @@ def package_plan(fmt, payload):
     fwname = {"deb": "firmware-gaokun3", "rpm": "gaokun3-firmware", "arch": "linux-firmware-gaokun3"}[fmt]
     support = "gaokun3-support"
     if fwver:
+        if (payload / "firmware.commit").read_text().strip() != v["FIRMWARE_COMMIT"]:
+            raise ValueError("Firmware payload source mismatch")
+        if (payload / "firmware/usr/share/gaokun3/firmware-version").read_text().strip() != fwver + "-" + v["FIRMWARE_REVISION"]:
+            raise ValueError("Firmware payload revision mismatch")
         add(fwname, fwver, v["FIRMWARE_REVISION"], anyarch, "firmware", ("firmware",), hook="refresh")
     if (payload / "support").is_dir():
+        if (payload / "support/usr/share/gaokun3/support-version").read_text().strip() != v["SUPPORT_VERSION"] + "-" + v["SUPPORT_REVISION"]:
+            raise ValueError("Support payload revision mismatch")
         deps = {
-            "deb": (fwname, "systemd", "dracut", "systemd-boot-efi", "systemd-ukify | systemd-ukify-efi", "kmod", "util-linux", "binutils", "python3", "libasound2t64 | libasound2", "alsa-ucm-conf"),
-            "rpm": (fwname, "systemd", "dracut", "systemd-boot-unsigned", "systemd-ukify", "kmod", "util-linux", "binutils", "python3", "alsa-lib", "alsa-ucm"),
-            "arch": (fwname, "systemd", "dracut", "systemd-ukify", "kmod", "util-linux", "binutils", "python", "alsa-lib", "alsa-ucm-conf"),
+            "deb": (fwname, "bash", "systemd", "dracut", "systemd-boot-efi", "systemd-ukify | systemd-ukify-efi", "kmod", "util-linux", "binutils", "python3", "libasound2t64 | libasound2", "alsa-ucm-conf"),
+            "rpm": (fwname, "bash", "systemd", "dracut", "systemd-boot-unsigned", "systemd-ukify", "kmod", "util-linux", "binutils", "python3", "alsa-lib", "alsa-ucm"),
+            "arch": (fwname, "bash", "systemd", "dracut", "systemd-ukify", "kmod", "util-linux", "binutils", "python", "alsa-lib", "alsa-ucm-conf"),
         }[fmt]
         add(support, v["SUPPORT_VERSION"], v["SUPPORT_REVISION"], anyarch, "support", ("support",), deps, "support")
     if krel:
+        if (payload / "kernel.commit").read_text().strip() != v["KERNEL_COMMIT"]:
+            raise ValueError("Kernel payload source mismatch")
         m = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)(?:-rc([0-9]+))?-gaokun3-([0-9]+)", krel)
         if not m or m[3] != v["KERNEL_REVISION"]:
             raise ValueError("Unexpected kernel release: " + krel)

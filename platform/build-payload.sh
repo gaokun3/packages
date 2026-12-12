@@ -110,6 +110,7 @@ build_support() {
     install -Dm0755 "$HERE/uki/ucm-alias" "$d/usr/libexec/gaokun3/ucm-alias"
     install -Dm0644 "$HERE/uki/90-gaokun3-ucm.rules" "$d/usr/lib/udev/rules.d/90-gaokun3-ucm.rules"
     install -Dm0644 "$HERE/uki/gaokun3-ucm.service" "$d/usr/lib/systemd/system/gaokun3-ucm.service"
+    install -Dm0644 "$HERE/uki/gaokun3-ucm@.service" "$d/usr/lib/systemd/system/gaokun3-ucm@.service"
     mkdir -p "$d/usr/lib/systemd/system/multi-user.target.wants"
     ln -s ../gaokun3-ucm.service "$d/usr/lib/systemd/system/multi-user.target.wants/gaokun3-ucm.service"
     install -Dm0644 "$b/audio/sc8280xp.conf" "$d/usr/share/gaokun3/ucm2/sc8280xp.conf"
