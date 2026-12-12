@@ -138,6 +138,9 @@ case "$distro" in
 esac
 verify_kernel "$old"
 test ! -e "$mnt/usr/lib/modules/$new/vmlinuz"
+for index in alias alias.bin builtin.alias.bin builtin.bin dep dep.bin devname softdep symbols symbols.bin weakdep; do
+    test ! -e "$mnt/usr/lib/modules/$new/modules.$index"
+done
 test ! -e "$mnt/boot/efi/EFI/Linux/$distro-$new.efi"
 test ! -e "$mnt/var/lib/gaokun3/uki/$new.sha256"
 rm -rf "$tmp"

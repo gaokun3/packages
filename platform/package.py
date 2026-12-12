@@ -117,6 +117,15 @@ def guard(krel):
     return f'if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki guard-remove {krel}; elif [ "$(uname -r)" = "{krel}" ]; then echo "Refusing to remove the running kernel" >&2; exit 1; fi'
 
 
+def cleanup_indexes(krel):
+    # Run after modules have been removed; keep headers and third-party files.
+    indexes = "alias alias.bin builtin.alias.bin builtin.bin dep dep.bin devname softdep symbols symbols.bin weakdep".split()
+    files = " ".join(f'"$dir/modules.{name}"' for name in indexes)
+    return (f'dir=/usr/lib/modules/{krel}; '
+            'if [ -d "$dir" ] && [ ! -L "$dir" ] && [ ! -e "$dir/modules.order" ]; then '
+            f'rm -f -- {files} && {{ rmdir -- "$dir" 2>/dev/null || :; }}; fi')
+
+
 def stage_item(item, payload, stage, fmt):
     stage.mkdir()
     for name in item["roots"]:
@@ -190,6 +199,9 @@ def deb(item, stage, out, krel):
     if hook == "kernel":
         (control / "postrm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove ' + krel + '; fi\n')
         (control / "postrm").chmod(0o755)
+    if item["role"] == "modules":
+        (control / "postrm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] || [ "$1" = purge ]; then ' + cleanup_indexes(krel) + '; fi\n')
+        (control / "postrm").chmod(0o755)
     pkg = out / f"{item['name']}_{ver}_{item['arch']}.deb"
     run("dpkg-deb", "--root-owner-group", "-Zxz", "--build", stage, pkg)
     shutil.rmtree(control)
@@ -217,6 +229,8 @@ def rpm(item, stage, out, krel, work):
         fields += ["%preun", 'if [ "$1" = 0 ]; then ' + UCM_REMOVE + '; fi']
     if item["hook"] == "kernel":
         fields += ["%postun", f'if [ ! -f /usr/lib/modules/{krel}/vmlinuz ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove {krel}; fi']
+    if item["role"] == "modules":
+        fields += ["%postun", cleanup_indexes(krel)]
     fields += ["%files", "%defattr(-,root,root,-)"]
     # Explicit files and links, no ownership of unrelated distro directories.
     for p in files_in(stage):
@@ -254,7 +268,7 @@ def arch_package(item, stage, out, krel, work):
         if item["hook"] == "support":
             script = f"post_install() {{ {UCM_REFRESH}; }}\npost_upgrade() {{ {UCM_REFRESH}; }}\npre_remove() {{ {UCM_REMOVE}; }}\n"
         else:
-            script = f"post_remove() {{ if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove {krel}; fi; }}\n"
+            script = f"post_remove() {{ if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove {krel} || return $?; fi; {cleanup_indexes(krel)}; }}\n"
         (build / "package.install").write_text(script)
         fields += ["install=package.install"]
     fields += ["package() {", f'    cp -a {shell_quote(stage)}/. "$pkgdir"/', "}"]
