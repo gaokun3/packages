@@ -37,7 +37,7 @@ sudo ./build.sh arch
 
 Outputs are written to `out/<distro>/` along with `SHA256SUMS`. GitHub Actions (`.github/workflows/build-packages.yml`) builds all four targets on `ubuntu-26.04-arm` and optionally publishes per-distro tarballs (`gaokun3-packages-<distro>-arm64.tar.gz`) + `SHA256SUMS` to a GitHub Release.
 
-Arch uses the upstream rolling bootstrap over HTTPS; normal distribution package signature checks are retained. Build workflows are manual, and package publication is explicit. A successful build does not prove physical hardware functionality.
+Arch uses the upstream rolling bootstrap over HTTPS; normal distribution package signature checks are retained. Userspace recipe changes on main trigger artifact-only builds; platform builds remain manual. Package publication is explicit and never replaces an existing release. A successful build does not prove physical hardware functionality.
 
 ## Gaokun3 sensor configuration
 

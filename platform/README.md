@@ -34,7 +34,7 @@ The firmware uses /usr/lib/firmware/updates for generic overrides and the existi
 
 ## CI and validation
 
-The manual build workflow runs the same build.sh commands and uploads native package artifacts; publication is a separate explicit workflow. Full image validation is optional for manual builds. It builds a real second kernel release and a firmware revision in a separate test payload, checks all four distro images, and exercises kernel-only upgrade, firmware refresh and removal. Test fixture versions are never released or mixed into normal artifacts. The image checks do not establish physical hardware functionality.
+The manual build workflow runs the same build.sh commands and uploads native package artifacts; publication is a separate explicit workflow. Full image validation is optional for manual builds. It builds a real second kernel release and a firmware revision in a separate test payload, checks all four distro images, and exercises kernel-only upgrade, firmware upgrade/downgrade and removal, including generated index cleanup. Test fixture versions are never released or mixed into normal artifacts. The image checks do not establish physical hardware functionality.
 
 Artifacts are integrity-checked, not signed repository metadata. Existing unmanaged legacy images need separate migration testing.
 

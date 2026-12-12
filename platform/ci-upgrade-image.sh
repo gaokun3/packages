@@ -65,7 +65,7 @@ assert selected == roles, (selected, roles)
 PY
 }
 install_selected() {
-    local dir="$1" roles="$2" selected src
+    local dir="$1" roles="$2" operation="${3:-install}" selected src
     local -a files=()
     selected="$(select_packages "$dir" "$roles")"
     while IFS= read -r src; do
@@ -73,8 +73,8 @@ install_selected() {
         files+=("/tmp/gaokun3-upgrade-test/$(basename "$src")")
     done <<< "$selected"
     case "$distro" in
-        ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- install -y --no-install-recommends "${files[@]}" ;;
-        fedora) run dnf5 --disable-repo="*" -y --setopt=install_weak_deps=False --setopt=installonly_limit=3 install "${files[@]}" ;;
+        ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- install -y --no-install-recommends --allow-downgrades "${files[@]}" ;;
+        fedora) run dnf5 --disable-repo="*" -y --setopt=install_weak_deps=False --setopt=installonly_limit=3 "$operation" "${files[@]}" ;;
         arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -U --noconfirm "${files[@]}" ;;
         *) exit 2 ;;
     esac
@@ -118,6 +118,14 @@ test "$fw_before" != "$(cat "$mnt/usr/share/gaokun3/firmware-version")"
 test "$old_stamp" != "$(cat "$mnt/var/lib/gaokun3/uki/$old.sha256")"
 test "$new_stamp" != "$(cat "$mnt/var/lib/gaokun3/uki/$new.sha256")"
 test "$support_before" = "$(cat "$mnt/usr/share/gaokun3/support-version")"
+echo "==> Firmware-only downgrade to the original version"
+install_selected "$(dirname "$manifest")" firmware downgrade
+verify_kernel "$old"
+verify_kernel "$new"
+test "$fw_before" = "$(cat "$mnt/usr/share/gaokun3/firmware-version")"
+test "$old_stamp" = "$(cat "$mnt/var/lib/gaokun3/uki/$old.sha256")"
+test "$new_stamp" = "$(cat "$mnt/var/lib/gaokun3/uki/$new.sha256")"
+test "$support_before" = "$(cat "$mnt/usr/share/gaokun3/support-version")"
 # Failure before generation must not damage the known-good entry.
 dtb="$mnt/usr/lib/modules/$old/dtb/qcom/sc8280xp-huawei-gaokun3.dtb"
 old_hash="$(hashfile "$old_uki")"
@@ -145,4 +153,4 @@ test ! -e "$mnt/boot/efi/EFI/Linux/$distro-$new.efi"
 test ! -e "$mnt/var/lib/gaokun3/uki/$new.sha256"
 rm -rf "$tmp"
 sync
-echo "PASS: $distro real kernel-only upgrade, previous kernel/UKI retention, firmware-only UKI refresh, failed generation protection, versioned removal, no default headers"
+echo "PASS: $distro real kernel-only upgrade, previous kernel/UKI retention, firmware-only upgrade/downgrade UKI refresh, failed generation protection, versioned removal and index cleanup, no default headers"
