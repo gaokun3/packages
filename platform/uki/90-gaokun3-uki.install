@@ -8,15 +8,29 @@ esp="${KERNEL_INSTALL_BOOT_ROOT:-/boot/efi}"
 [[ "$esp" = /boot/efi ]] && mountpoint -q "$esp" || exit 1
 dest="$esp/EFI/Linux/$token-$kver.efi"
 case "$action" in
-    remove) rm -f -- "$dest"; exit 0 ;;
+    remove)
+        rm -f -- "$dest"
+        if [[ -x /usr/libexec/gaokun3/el2-esp ]]; then
+            /usr/libexec/gaokun3/el2-esp remove-uki "$kver"
+        fi
+        exit 0
+        ;;
     add) ;;
     *) exit 0 ;;
 esac
 [[ "${KERNEL_INSTALL_LAYOUT:-}" = uki ]]
+build_el1="${GAOKUN3_BUILD_EL1:-1}"
+build_el2="${GAOKUN3_BUILD_EL2:-0}"
+[[ "$build_el1" = 1 || "$build_el2" = 1 ]] || exit 0
+
 dir="/usr/lib/modules/$kver"
 image="${4:?kernel image}"
 dtb="$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb"
-test -s "$image"; test -s "$dtb"; test -s /etc/kernel/cmdline
+dtb_el2="$dir/dtb/qcom/sc8280xp-huawei-gaokun3-el2.dtb"
+test -s "$image"; test -s /etc/kernel/cmdline
+if [[ "$build_el1" = 1 ]]; then test -s "$dtb"; fi
+if [[ "$build_el2" = 1 ]]; then test -s "$dtb_el2"; fi
+
 ukify="$(command -v ukify || true)"
 [[ -n "$ukify" ]] || ukify=/usr/lib/systemd/ukify
 test -x "$ukify"
@@ -31,20 +45,54 @@ depmod -a "$kver"
 dracut --force --no-hostonly --kver "$kver" "$tmp/initrd"
 test -s "$tmp/initrd"
 os=/usr/lib/os-release; [[ -s "$os" ]] || os=/etc/os-release
-"$ukify" build --linux="$image" --initrd="$tmp/initrd" --devicetree="$dtb" \
-    --cmdline=@/etc/kernel/cmdline --os-release="@$os" --uname="$kver" \
-    --stub="$stub" --output="$tmp/uki.efi"
-test -s "$tmp/uki.efi"
-sections="$(objdump -h "$tmp/uki.efi")"
-for s in .linux .initrd .dtb .cmdline .uname; do
-    grep -Fq " $s " <<<"$sections" || { echo "UKI missing $s" >&2; exit 1; }
-done
-# Copy to a non-EFI temporary file on the same ESP, then replace atomically.
-# Failure before the rename preserves the previous boot entry.
-pending="$(mktemp "$esp/EFI/Linux/.gaokun3-uki.XXXXXX")"
-cp "$tmp/uki.efi" "$pending"
-sync -f "$pending"
-mv -f -- "$pending" "$dest"
-pending=""
-sync -f "$esp/EFI/Linux"
-echo "Installed $dest"
+
+if [[ "$build_el1" = 1 ]]; then
+    "$ukify" build --linux="$image" --initrd="$tmp/initrd" --devicetree="$dtb" \
+        --cmdline=@/etc/kernel/cmdline --os-release="@$os" --uname="$kver" \
+        --stub="$stub" --output="$tmp/uki.efi"
+    test -s "$tmp/uki.efi"
+    sections="$(objdump -h "$tmp/uki.efi")"
+    for s in .linux .initrd .dtb .cmdline .uname; do
+        grep -Fq " $s " <<<"$sections" || { echo "UKI missing $s" >&2; exit 1; }
+    done
+    # Copy to a non-EFI temporary file on the same ESP, then replace atomically.
+    # Failure before the rename preserves the previous boot entry.
+    pending="$(mktemp "$esp/EFI/Linux/.gaokun3-uki.XXXXXX")"
+    cp "$tmp/uki.efi" "$pending"
+    sync -f "$pending"
+    mv -f -- "$pending" "$dest"
+    pending=""
+    sync -f "$esp/EFI/Linux"
+    echo "Installed $dest"
+fi
+
+if [[ "$build_el2" = 1 ]]; then
+    python3 - "$os" "$tmp/os-release-el2" <<'PY'
+import sys
+from pathlib import Path
+src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+lines = src.read_text().splitlines()
+out = []
+found = False
+for line in lines:
+    if line.startswith("PRETTY_NAME="):
+        found = True
+        val = line.split("=", 1)[1].strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+            val = f"{val[0]}{val[1:-1]} [EL2/KVM]{val[-1]}"
+        else:
+            val = f'"{val} [EL2/KVM]"'
+        out.append("PRETTY_NAME=" + val)
+    else:
+        out.append(line)
+if not found:
+    out.append('PRETTY_NAME="Linux [EL2/KVM]"')
+dst.write_text("\n".join(out) + "\n")
+PY
+    "$ukify" build --linux="$image" --initrd="$tmp/initrd" --devicetree="$dtb_el2" \
+        --cmdline=@/etc/kernel/cmdline --os-release="@$tmp/os-release-el2" --uname="$kver" \
+        --stub="$stub" --output="$tmp/uki-el2.efi"
+    test -s "$tmp/uki-el2.efi"
+    /usr/libexec/gaokun3/el2-esp install-uki "$kver" "$tmp/uki-el2.efi" \
+        "EFI/Linux/$token-$kver-el2.efi" "${GAOKUN3_EL2_STAMP:?}" "${GAOKUN3_EL2_HASH:?}"
+fi

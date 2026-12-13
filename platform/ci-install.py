@@ -36,9 +36,9 @@ def validate(directory, distro, commit, firmware, kernel_release, firmware_versi
     data_arch = {"deb": "all", "rpm": "noarch", "arch": "any"}[fmt]
     for package in manifest["packages"]:
         role = package["role"]
-        if role in ("headers", "headers-tracking"):
+        if role in ("headers", "headers-tracking", "el2"):
             if package["install"]:
-                raise ValueError("Headers must not be installed by default")
+                raise ValueError("Optional package must not be installed by default: " + role)
             continue
         if role not in names or role in selected or package["name"] != names[role] or package["install"] is not True:
             raise ValueError("Invalid runtime package selection: " + repr(package))

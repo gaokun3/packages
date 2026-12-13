@@ -29,6 +29,7 @@
 | 外部模块头文件 | linux-headers-KREL | kernel-gaokun3-devel | linux-gaokun3-headers-VERSION |
 | 固件 | firmware-gaokun3 | gaokun3-firmware | linux-firmware-gaokun3 |
 | 板级支持 | gaokun3-support | gaokun3-support | gaokun3-support |
+| 可选 EL2/KVM 引导 | gaokun3-el2 | gaokun3-el2 | gaokun3-el2 |
 
 每份制品包含原生包、`manifest.json` 和 `SHA256SUMS`。构建流程用原生工具解包并逐字节校验，另行试编译外部模块。头文件按需安装。
 
@@ -36,7 +37,7 @@
 
 挂载 `/boot/efi`，保留 `/etc/kernel/{cmdline,entry-token,install.conf}` 中的设备配置及 `layout=uki`。使用 apt、dnf 或 pacman 安装可信且版本匹配的运行时包。软件包事务通过 kernel-install 调用 gaokun3-uki。dracut 和 ukify 生成带版本号的 UKI，校验后才替换。固件和板级支持更新会刷新已安装内核的 UKI。
 
-Fedora 使用 installonly 包，Debian、Ubuntu 和 Arch 采用带版本号的运行时包名，保留旧模块与 UKI。不要移除运行中的内核及其模块。systemd-boot 原有选择策略保持不变。仅首次组装镜像时使用 `GAOKUN3_UKI_DEFER=1`，等待 EFI 系统分区和引导配置就绪后再执行钩子。Secure Boot 需要另行配置签名策略。
+Fedora 使用 installonly 包，Debian、Ubuntu 和 Arch 采用带版本号的运行时包名，保留旧模块与 UKI。不要移除运行中的内核及其模块。systemd-boot 原有选择策略保持不变。按需安装可选包 `gaokun3-el2` 后，系统会为包含 EL2 DTB 的内核额外生成一个并存的 `[EL2/KVM]` 启动项（`*-el2.efi`），并在 `/boot/efi` 中部署固定版本的 `slbounce`、`qebspil`、`tcblaunch.exe` 与 DSP 固件副本；所有由该包写入的 ESP 文件均记录在 `/var/lib/gaokun3/el2/ledger.json`，卸载时按账本精确清理且不改动原 EL1 启动项。EL2 模式下无 QHEE，三大 DSP 由 UEFI 预启动并启用 `qcom,broken-reset`，运行期若 DSP 崩溃需整机重启恢复。仅首次组装镜像时使用 `GAOKUN3_UKI_DEFER=1`，等待 EFI 系统分区和引导配置就绪后再执行钩子。Secure Boot 需要另行配置签名策略。
 
 通用固件覆盖文件位于 `/usr/lib/firmware/updates`，设备专用 DSP、GPU、音频和指纹文件沿用已有路径。固件包保留来源说明与原始 SHA256SUMS。厂商二进制文件的再分发条款尚未独立核实。蓝牙助手修改包内覆盖文件。RSCS.bin 与传感器配置包分开维护。板级支持包注册声卡专属 ALSA UCM 别名，保留发行版的共享分派配置。Fedora SELinux 和桌面设置由镜像管理。
 

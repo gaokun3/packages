@@ -32,7 +32,7 @@ build_kernel() {
     make -C "$src" "$KERNEL_DEFCONFIG"
     "$src/scripts/config" --file "$src/.config" --set-str LOCALVERSION "-gaokun3-$KERNEL_REVISION" --disable LOCALVERSION_AUTO
     make -C "$src" LOCALVERSION= olddefconfig
-    make -C "$src" LOCALVERSION= -j"${JOBS:-$(nproc)}" Image modules "$KERNEL_DTB"
+    make -C "$src" LOCALVERSION= -j"${JOBS:-$(nproc)}" Image modules "$KERNEL_DTB" "$KERNEL_DTB_EL2"
     local kver
     kver="$(make -s -C "$src" LOCALVERSION= kernelrelease)"
     [[ "$kver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]]
@@ -40,6 +40,7 @@ build_kernel() {
     local core="$out/kernel-core/usr/lib/modules/$kver" mods="$out/kernel-modules/usr/lib/modules" hdr="$out/kernel-devel/usr/src/linux-headers-$kver"
     install -Dm0644 "$src/arch/arm64/boot/Image" "$core/vmlinuz"
     install -Dm0644 "$src/arch/arm64/boot/dts/$KERNEL_DTB" "$core/dtb/$KERNEL_DTB"
+    install -Dm0644 "$src/arch/arm64/boot/dts/$KERNEL_DTB_EL2" "$core/dtb/$KERNEL_DTB_EL2"
     install -Dm0644 "$src/System.map" "$core/System.map"
     install -Dm0644 "$src/.config" "$core/config"
     printf '%s\n' "$KERNEL_COMMIT" > "$core/gaokun3-kernel"
@@ -92,6 +93,7 @@ build_support() {
     rm -rf "$d"
     install -Dm0755 "$HERE/uki/gaokun3-uki" "$d/usr/bin/gaokun3-uki"
     install -Dm0755 "$HERE/uki/90-gaokun3-uki.install" "$d/usr/lib/gaokun3/90-gaokun3-uki.install"
+    install -Dm0755 "$HERE/uki/el2-esp" "$d/usr/libexec/gaokun3/el2-esp"
     install -Dm0644 "$b/dracut/90-gaokun3.conf" "$d/etc/dracut.conf.d/90-gaokun3.conf"
     install -Dm0644 "$b/fingerprint/10-gaokun.conf" "$d/etc/systemd/system/fprintd.service.d/10-gaokun.conf"
     install -Dm0644 "$b/network/10-gaokun3-wifi-mac.conf" "$d/etc/NetworkManager/conf.d/10-gaokun3-wifi-mac.conf"
@@ -116,6 +118,31 @@ build_support() {
     install -Dm0644 "$b/audio/sc8280xp.conf" "$d/usr/share/gaokun3/ucm2/sc8280xp.conf"
     install -Dm0644 "$HERE/README.md" "$d/usr/share/doc/gaokun3-support/README.md"
     printf '%s-%s\n' "$SUPPORT_VERSION" "$SUPPORT_REVISION" > "$d/usr/share/gaokun3/support-version"
+    build_el2
+}
+fetch_pinned() {
+    local url="$1" expected="$2" dest="$3"
+    [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+    if [[ ! -f "$dest" ]] || [[ "$(sha256sum "$dest" | cut -d' ' -f1)" != "$expected" ]]; then
+        mkdir -p "$(dirname "$dest")"
+        curl -fsSL --retry 3 --retry-delay 2 -o "$dest.tmp" "$url"
+        mv -f "$dest.tmp" "$dest"
+    fi
+    printf '%s  %s\n' "$expected" "$dest" | sha256sum -c -
+}
+build_el2() {
+    local d="$out/el2" cache="$work/el2-cache"
+    (cd "$HERE/el2"; sha256sum -c SHA256SUMS)
+    fetch_pinned "$SLBOUNCE_URL" "$SLBOUNCE_SHA256" "$cache/slbounceaa64.efi"
+    fetch_pinned "$QEBSPIL_URL" "$QEBSPIL_SHA256" "$cache/qebspilaa64.efi"
+    rm -rf "$d"
+    install -Dm0644 "$cache/slbounceaa64.efi" "$d/usr/lib/gaokun3/el2/slbounceaa64.efi"
+    install -Dm0644 "$cache/qebspilaa64.efi" "$d/usr/lib/gaokun3/el2/qebspilaa64.efi"
+    install -Dm0644 "$HERE/el2/tcblaunch.exe" "$d/usr/lib/gaokun3/el2/tcblaunch.exe"
+    install -Dm0644 "$HERE/el2/PROVENANCE.md" "$d/usr/share/doc/gaokun3-el2/PROVENANCE.md"
+    install -Dm0644 "$HERE/el2/SHA256SUMS" "$d/usr/share/doc/gaokun3-el2/SOURCE-SHA256SUMS"
+    mkdir -p "$d/usr/share/gaokun3"
+    printf '%s-%s\n' "$SUPPORT_VERSION" "$SUPPORT_REVISION" > "$d/usr/share/gaokun3/el2-version"
 }
 case "$mode" in
     kernel) build_kernel ;;

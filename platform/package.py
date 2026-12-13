@@ -72,6 +72,20 @@ def package_plan(fmt, payload):
             "arch": (fwname, "bash", "systemd", "dracut", "systemd-ukify", "kmod", "util-linux", "binutils", "python", "alsa-lib", "alsa-ucm-conf"),
         }[fmt]
         add(support, v["SUPPORT_VERSION"], v["SUPPORT_REVISION"], anyarch, "support", ("support",), deps, "support")
+    if (payload / "el2").is_dir():
+        sup_ver = v["SUPPORT_VERSION"] + "-" + v["SUPPORT_REVISION"]
+        if (payload / "el2/usr/share/gaokun3/el2-version").read_text().strip() != sup_ver:
+            raise ValueError("EL2 payload revision mismatch")
+        m_min = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)(?:-rc([0-9]+))?-([0-9]+)", v["EL2_MIN_KERNEL_VERSION"])
+        if not m_min:
+            raise ValueError("Invalid EL2_MIN_KERNEL_VERSION: " + v["EL2_MIN_KERNEL_VERSION"])
+        min_kver = m_min[1] + (("rc" if fmt == "arch" else "~rc") + m_min[2] if m_min[2] else "") + "-" + m_min[3]
+        el2_deps = {
+            "deb": (f"{support} (>= {sup_ver})", fwname, f"linux-gaokun3 (>= {min_kver})"),
+            "rpm": (f"{support} >= {sup_ver}", fwname, f"kernel-gaokun3 >= {min_kver}"),
+            "arch": (f"{support}>={sup_ver}", fwname, f"linux-gaokun3>={min_kver}"),
+        }[fmt]
+        add("gaokun3-el2", v["SUPPORT_VERSION"], v["SUPPORT_REVISION"], anyarch, "el2", ("el2",), el2_deps, "el2")
     if krel:
         if (payload / "kernel.commit").read_text().strip() != v["KERNEL_COMMIT"]:
             raise ValueError("Kernel payload source mismatch")
@@ -142,6 +156,7 @@ Operation = Upgrade
 Target = usr/lib/modules/*/gaokun3-kernel
 Target = usr/share/gaokun3/firmware-version
 Target = usr/share/gaokun3/support-version
+Target = usr/share/gaokun3/el2-version
 
 [Action]
 Description = Refresh Gaokun3 unified kernel images
@@ -152,6 +167,7 @@ Exec = /usr/bin/gaokun3-uki sync
 Type = Path
 Operation = Remove
 Target = usr/lib/modules/*/gaokun3-kernel
+Target = usr/share/gaokun3/el2-version
 
 [Action]
 Description = Protect the running Gaokun3 kernel and boot entry
@@ -173,7 +189,7 @@ def deb(item, stage, out, krel):
     ver = item["version"] + "-" + item["release"]
     fields = [f"Package: {item['name']}", f"Version: {ver}", f"Architecture: {item['arch']}",
               "Maintainer: Gaokun3 project <gaokun3@users.noreply.github.com>",
-              "Section: kernel" if item["role"] not in ("firmware", "support") else "Section: misc",
+              "Section: kernel" if item["role"] not in ("firmware", "support", "el2") else "Section: misc",
               "Priority: optional", f"Description: Gaokun3 {item['role']} package"]
     if item["deps"]:
         fields.append("Depends: " + ", ".join(item["deps"]))
@@ -196,6 +212,11 @@ def deb(item, stage, out, krel):
     if hook == "support":
         (control / "prerm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ]; then ' + UCM_REMOVE + '; fi\n')
         (control / "prerm").chmod(0o755)
+    if hook == "el2":
+        (control / "prerm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] || [ "$1" = deconfigure ]; then if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki guard-remove-el2; fi; fi\n')
+        (control / "prerm").chmod(0o755)
+        (control / "postrm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] || [ "$1" = purge ]; then if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove-el2; fi; fi\n')
+        (control / "postrm").chmod(0o755)
     if hook == "kernel":
         (control / "postrm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove ' + krel + '; fi\n')
         (control / "postrm").chmod(0o755)
@@ -215,7 +236,7 @@ def rpm(item, stage, out, krel, work):
         (top / p).mkdir(parents=True)
     fields = ["%global debug_package %{nil}", "%global __os_install_post %{nil}", "%global _build_id_links none",
               f"Name: {item['name']}", f"Version: {item['version']}", f"Release: {item['release']}",
-              f"Summary: Gaokun3 {item['role']} package", "License: GPL-2.0-only" if item["role"] not in ("firmware", "support") else "License: See included source provenance",
+              f"Summary: Gaokun3 {item['role']} package", "License: GPL-2.0-only" if item["role"] not in ("firmware", "support", "el2") else "License: See included source provenance",
               f"BuildArch: {item['arch']}", "AutoReqProv: no"]
     fields += ["Requires: " + d for d in item["deps"]]
     fields += ["Provides: " + d for d in item["provides"]]
@@ -227,6 +248,9 @@ def rpm(item, stage, out, krel, work):
         fields += ["%preun", guard(krel)]
     if item["hook"] == "support":
         fields += ["%preun", 'if [ "$1" = 0 ]; then ' + UCM_REMOVE + '; fi']
+    if item["hook"] == "el2":
+        fields += ["%preun", 'if [ "$1" = 0 ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki guard-remove-el2; fi']
+        fields += ["%postun", 'if [ "$1" = 0 ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove-el2; fi']
     if item["hook"] == "kernel":
         fields += ["%postun", f'if [ ! -f /usr/lib/modules/{krel}/vmlinuz ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove {krel}; fi']
     if item["role"] == "modules":
@@ -260,13 +284,15 @@ def arch_package(item, stage, out, krel, work):
     configs = " ".join(shell_quote(str(p.relative_to(stage))) for p in files_in(stage / "etc")) if (stage / "etc").exists() else ""
     fields = [f"pkgname={shell_quote(item['name'])}", f"pkgver={item['version']}", f"pkgrel={item['release']}",
               f"pkgdesc={shell_quote('Gaokun3 ' + item['role'] + ' package')}", f"arch=('{item['arch']}')",
-              "license=('custom:Gaokun3 provenance' )" if item["role"] in ("firmware", "support") else "license=('GPL-2.0-only')",
+              "license=('custom:Gaokun3 provenance' )" if item["role"] in ("firmware", "support", "el2") else "license=('GPL-2.0-only')",
               f"depends=({deps})", f"backup=({configs})", "options=('!strip' '!debug' '!lto' '!buildflags' '!zipman')"]
-    if item["hook"] in ("support", "kernel"):
+    if item["hook"] in ("support", "kernel", "el2"):
         # Refresh UKIs only in the PostTransaction hook, after all packages
         # are installed. A per-package post_install is too early.
         if item["hook"] == "support":
             script = f"post_install() {{ {UCM_REFRESH}; }}\npost_upgrade() {{ {UCM_REFRESH}; }}\npre_remove() {{ {UCM_REMOVE}; }}\n"
+        elif item["hook"] == "el2":
+            script = "pre_remove() { if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki guard-remove-el2; fi; }\npost_remove() { if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove-el2; fi; }\n"
         else:
             script = f"post_remove() {{ if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove {krel} || return $?; fi; {cleanup_indexes(krel)}; }}\n"
         (build / "package.install").write_text(script)
@@ -348,7 +374,7 @@ def main():
             count = verify(pkg, stage, a.format, work)
             manifest["packages"].append(dict(name=item["name"], version=item["version"] + "-" + item["release"],
                                              role=item["role"], architecture=item["arch"], file=pkg.name, sha256=digest(pkg),
-                                             size=pkg.stat().st_size, files=count, install=item["role"] not in ("headers", "headers-tracking")))
+                                             size=pkg.stat().st_size, files=count, install=item["role"] not in ("headers", "headers-tracking", "el2")))
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (out / "SHA256SUMS").write_text("".join(f"{x['sha256']}  {x['file']}\n" for x in manifest["packages"]))
     print(json.dumps(manifest, indent=2))

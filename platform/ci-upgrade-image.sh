@@ -124,7 +124,11 @@ selected = set()
 for p in m["packages"]:
     if p["role"] not in roles:
         continue
-    assert p["role"] not in selected and p["install"]
+    assert p["role"] not in selected
+    if p["role"] == "el2":
+        assert p["install"] is False
+    else:
+        assert p["install"] is True
     f = base / p["file"]
     assert f.name == p["file"] and f.is_file() and not f.is_symlink()
     assert f.stat().st_size == p["size"] and hashlib.sha256(f.read_bytes()).hexdigest() == p["sha256"]
@@ -223,6 +227,60 @@ test ! -e "$mnt/var/lib/gaokun3/uki/$new.sha256"
 # Restore tracking after the removal checks.
 install_selected "$(dirname "$manifest")" tracking
 verify_kernel "$old"
+
+echo "==> Optional gaokun3-el2 install, dual-UKI upgrade, and zero-residue removal"
+el1_hash_before="$(hashfile "$old_uki")"
+loader_hash_before="$(hashfile "$mnt/boot/efi/loader/loader.conf")"
+install_selected "$(dirname "$manifest")" el2
+test "$el1_hash_before" = "$(hashfile "$old_uki")"
+test "$loader_hash_before" = "$(hashfile "$mnt/boot/efi/loader/loader.conf")"
+test -s "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi"
+test -s "$mnt/var/lib/gaokun3/uki/$old-el2.sha256"
+test -s "$mnt/var/lib/gaokun3/el2/ledger.json"
+for f in EFI/systemd/drivers/slbounceaa64.efi EFI/systemd/drivers/qebspilaa64.efi tcblaunch.exe \
+         firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn \
+         firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn \
+         firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn; do
+    test -s "$mnt/boot/efi/$f"
+done
+
+# Upgrading the kernel while gaokun3-el2 is installed must generate the new EL2 UKI too.
+install_selected "$fixtures/kernel" "$roles"
+verify_kernel "$new"
+test -s "$mnt/boot/efi/EFI/Linux/$distro-$new-el2.efi"
+test -s "$mnt/var/lib/gaokun3/uki/$new-el2.sha256"
+
+# Removing the validation kernel must also clean up its EL2 UKI while keeping the previous one.
+case "$distro" in
+    ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- remove -y linux-gaokun3 "linux-image-$new" "linux-modules-$new" ;;
+    fedora)
+        evr="$(python3 -c 'import json,sys; print(next(p["version"] for p in json.load(open(sys.argv[1]))["packages"] if p["role"]=="kernel"))' "$fixtures/kernel/manifest.json")"
+        run dnf5 --disable-repo="*" -y --setopt=clean_requirements_on_remove=False remove kernel-gaokun3 "kernel-gaokun3-core-$evr.aarch64" "kernel-gaokun3-modules-$evr.aarch64"
+        ;;
+    arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -R --noconfirm linux-gaokun3 "linux-gaokun3-runtime-${new/-gaokun3-/-}" ;;
+esac
+test ! -e "$mnt/boot/efi/EFI/Linux/$distro-$new-el2.efi"
+test ! -e "$mnt/var/lib/gaokun3/uki/$new-el2.sha256"
+test -s "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi"
+install_selected "$(dirname "$manifest")" tracking
+
+# Uninstalling gaokun3-el2 must leave zero residue on ESP and preserve the EL1 boot entry.
+case "$distro" in
+    ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- purge -y gaokun3-el2 ;;
+    fedora) run dnf5 --disable-repo="*" -y --setopt=clean_requirements_on_remove=False remove gaokun3-el2 ;;
+    arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -R --noconfirm gaokun3-el2 ;;
+esac
+test ! -e "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi"
+test ! -e "$mnt/var/lib/gaokun3/uki/$old-el2.sha256"
+test ! -e "$mnt/var/lib/gaokun3/el2"
+test ! -e "$mnt/boot/efi/EFI/systemd/drivers/slbounceaa64.efi"
+test ! -e "$mnt/boot/efi/EFI/systemd/drivers/qebspilaa64.efi"
+test ! -e "$mnt/boot/efi/tcblaunch.exe"
+test ! -e "$mnt/boot/efi/firmware"
+test "$el1_hash_before" = "$(hashfile "$old_uki")"
+test "$loader_hash_before" = "$(hashfile "$mnt/boot/efi/loader/loader.conf")"
+verify_kernel "$old"
+
 rm -rf "$tmp"
 sync
-echo "PASS: $distro real kernel-only upgrade, previous kernel/UKI retention, firmware-only upgrade/downgrade UKI refresh, failed generation protection, versioned removal and index cleanup, no default headers"
+echo "PASS: $distro real kernel-only upgrade, previous kernel/UKI retention, firmware-only upgrade/downgrade UKI refresh, failed generation protection, versioned removal and index cleanup, optional gaokun3-el2 install/upgrade/zero-residue removal, no default headers"

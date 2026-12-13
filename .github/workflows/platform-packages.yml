@@ -38,7 +38,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison flex gcc g++ make libssl-dev libelf-dev dwarves kmod zstd git rsync cpio
+          sudo apt-get install -y bc bison flex gcc g++ make libssl-dev libelf-dev dwarves kmod zstd git rsync cpio curl
           if [[ "$COMPONENTS" == kernel || "$COMPONENTS" == all ]]; then
             sudo apt-get install -y ccache
             echo /usr/lib/ccache >> "$GITHUB_PATH"
@@ -48,7 +48,7 @@ jobs:
         id: settings
         run: |
           for script in platform/*.sh platform/uki/gaokun3-uki platform/uki/90-gaokun3-uki.install; do bash -n "$script"; done
-          python3 -m py_compile platform/ci-install.py platform/package.py platform/uki/ucm-alias platform/board/bluetooth/patch-nvm-bdaddr.py
+          python3 -m py_compile platform/ci-install.py platform/package.py platform/uki/ucm-alias platform/uki/el2-esp platform/board/bluetooth/patch-nvm-bdaddr.py
           echo "validate=$VALIDATE" >> "$GITHUB_OUTPUT"
       - name: Cache ARM64 kernel compilations
         if: inputs.components == 'kernel' || inputs.components == 'all'

@@ -2,7 +2,10 @@
 set -euo pipefail
 # Package-manager adapters call this, not the distro's global kernel hooks.
 # A freshly assembled rootfs has no device-specific cmdline until the ESP exists.
-case "${1:-}" in sync|rebuild|remove|guard-remove|guard-remove-paths) action="$1" ;; *) echo "Usage: gaokun3-uki {sync|rebuild|remove VERSION|guard-remove VERSION|guard-remove-paths}" >&2; exit 2 ;; esac
+case "${1:-}" in
+    sync|rebuild|remove|guard-remove|guard-remove-paths|guard-remove-el2|remove-el2) action="$1" ;;
+    *) echo "Usage: gaokun3-uki {sync|rebuild|remove VERSION|guard-remove VERSION|guard-remove-paths|guard-remove-el2|remove-el2}" >&2; exit 2 ;;
+esac
 [[ "$EUID" -eq 0 ]] || { echo "Run as root" >&2; exit 1; }
 valid_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]]; }
 guard_remove() {
@@ -23,9 +26,23 @@ if [[ "$action" = guard-remove ]]; then
 elif [[ "$action" = guard-remove-paths ]]; then
     while IFS= read -r path; do
         path="${path#/}"
+        if [[ "$path" = "usr/share/gaokun3/el2-version" ]]; then
+            if [[ "${GAOKUN3_UKI_DEFER:-0}" != 1 && -s /etc/kernel/cmdline && -s /etc/kernel/entry-token && -x /usr/libexec/gaokun3/el2-esp ]]; then
+                /usr/libexec/gaokun3/el2-esp guard-remove
+            fi
+            continue
+        fi
         [[ "$path" =~ ^usr/lib/modules/([^/]+)/gaokun3-kernel$ ]] || continue
         guard_remove "${BASH_REMATCH[1]}"
     done
+    exit
+elif [[ "$action" = guard-remove-el2 ]]; then
+    if [[ "${GAOKUN3_UKI_DEFER:-0}" = 1 || ! -s /etc/kernel/cmdline || ! -s /etc/kernel/entry-token ]]; then
+        exit 0
+    fi
+    if [[ -x /usr/libexec/gaokun3/el2-esp ]]; then
+        /usr/libexec/gaokun3/el2-esp guard-remove
+    fi
     exit
 fi
 if [[ "${GAOKUN3_UKI_DEFER:-0}" = 1 ]]; then
@@ -54,19 +71,59 @@ if [[ "$action" = remove ]]; then
     kernel-install remove "$kver"
     rm -f "/var/lib/gaokun3/uki/$kver.sha256"
     exit
+elif [[ "$action" = remove-el2 ]]; then
+    if [[ -x /usr/libexec/gaokun3/el2-esp ]]; then
+        /usr/libexec/gaokun3/el2-esp remove-all
+    fi
+    exit
 fi
+
+el2_enabled=0
+if [[ -s /usr/share/gaokun3/el2-version ]]; then
+    el2_enabled=1
+    /usr/libexec/gaokun3/el2-esp sync-assets
+fi
+
 shopt -s nullglob
 for marker in /usr/lib/modules/*/gaokun3-kernel; do
     dir="$(dirname "$marker")"; kver="$(basename "$dir")"
     [[ "$kver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]] || continue
     [[ -s "$dir/vmlinuz" && -d "$dir/kernel" && -s "$dir/modules.order" && -s "$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb" ]] || { echo "Incomplete kernel: $kver" >&2; exit 1; }
+
     stamp="/var/lib/gaokun3/uki/$kver.sha256"
     image="/boot/efi/EFI/Linux/$token-$kver.efi"
     # Versions are immutable. Incorporate firmware, support and local boot config.
     hash="$( { sha256sum "$marker" "$dir/vmlinuz" "$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb" /etc/kernel/cmdline /etc/kernel/entry-token /usr/share/gaokun3/{firmware,support}-version; if [[ -f /etc/kernel/uki.conf ]]; then sha256sum /etc/kernel/uki.conf; fi; } | sha256sum | cut -d' ' -f1)"
-    if [[ "$action" = sync && -s "$image" && -f "$stamp" && "$(cat "$stamp")" = "$hash" ]]; then continue; fi
+    need_el1=1
+    if [[ "$action" = sync && -s "$image" && -f "$stamp" && "$(cat "$stamp")" = "$hash" ]]; then
+        need_el1=0
+    fi
+
+    need_el2=0
+    stamp_el2="/var/lib/gaokun3/uki/$kver-el2.sha256"
+    image_el2="/boot/efi/EFI/Linux/$token-$kver-el2.efi"
+    hash_el2=""
+    dtb_el2="$dir/dtb/qcom/sc8280xp-huawei-gaokun3-el2.dtb"
+    if [[ "$el2_enabled" -eq 1 && -s "$dtb_el2" ]]; then
+        hash_el2="$( { sha256sum "$marker" "$dir/vmlinuz" "$dtb_el2" /etc/kernel/cmdline /etc/kernel/entry-token /usr/share/gaokun3/{firmware,support,el2}-version; if [[ -f /etc/kernel/uki.conf ]]; then sha256sum /etc/kernel/uki.conf; fi; } | sha256sum | cut -d' ' -f1)"
+        if [[ "$action" = rebuild || ! -s "$image_el2" || ! -f "$stamp_el2" || "$(cat "$stamp_el2")" != "$hash_el2" ]]; then
+            need_el2=1
+        fi
+    fi
+
+    if [[ "$need_el1" -eq 0 && "$need_el2" -eq 0 ]]; then
+        continue
+    fi
+
+    GAOKUN3_BUILD_EL1="$need_el1" \
+    GAOKUN3_BUILD_EL2="$need_el2" \
+    GAOKUN3_EL2_STAMP="$stamp_el2" \
+    GAOKUN3_EL2_HASH="$hash_el2" \
     kernel-install add "$kver" "$dir/vmlinuz"
-    test -s "$image"
-    printf '%s\n' "$hash" > "$stamp.tmp"
-    mv -f "$stamp.tmp" "$stamp"
+
+    if [[ "$need_el1" -eq 1 ]]; then
+        test -s "$image"
+        printf '%s\n' "$hash" > "$stamp.tmp"
+        mv -f "$stamp.tmp" "$stamp"
+    fi
 done

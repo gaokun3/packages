@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Strict-ledger ESP asset and EL2 UKI manager for Gaokun3."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ESP = Path("/boot/efi")
+EL2_SRC = Path("/usr/lib/gaokun3/el2")
+FW_SRC_DIR = Path("/usr/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3")
+STATE_DIR = Path("/var/lib/gaokun3/el2")
+LEDGER_PATH = STATE_DIR / "ledger.json"
+
+EFI_ASSETS = (
+    (EL2_SRC / "slbounceaa64.efi", "EFI/systemd/drivers/slbounceaa64.efi"),
+    (EL2_SRC / "qebspilaa64.efi", "EFI/systemd/drivers/qebspilaa64.efi"),
+    (EL2_SRC / "tcblaunch.exe", "tcblaunch.exe"),
+)
+
+DSP_FILES = (
+    "qcadsp8280.mbn",
+    "qccdsp8280.mbn",
+    "qcslpi8280.mbn",
+)
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def fsync_dir(path: Path) -> None:
+    try:
+        fd = os.open(str(path), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def require_mounted_esp() -> str:
+    res = subprocess.run(["mountpoint", "-q", str(ESP)])
+    if res.returncode != 0:
+        raise RuntimeError(f"{ESP} is not mounted; refusing to modify ESP")
+    uid = subprocess.run(
+        ["findmnt", "-no", "UUID", str(ESP)],
+        capture_output=True, text=True, check=False,
+    ).stdout.strip()
+    if not uid:
+        src = subprocess.run(
+            ["findmnt", "-no", "SOURCE", str(ESP)],
+            capture_output=True, text=True, check=False,
+        ).stdout.strip()
+        if src:
+            uid = subprocess.run(
+                ["blkid", "-s", "UUID", "-o", "value", src],
+                capture_output=True, text=True, check=False,
+            ).stdout.strip()
+    if not uid:
+        raise RuntimeError(f"Unable to determine filesystem UUID for {ESP}")
+    return uid
+
+
+def load_ledger() -> dict:
+    if LEDGER_PATH.is_file():
+        return json.loads(LEDGER_PATH.read_text())
+    return {"version": 1, "esp_uuid": "", "files": {}, "created_dirs": []}
+
+
+def save_ledger(ledger: dict) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_DIR / ".ledger.json.tmp"
+    with tmp.open("w") as f:
+        json.dump(ledger, f, indent=2, sort_keys=True)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, LEDGER_PATH)
+    fsync_dir(STATE_DIR)
+
+
+def verify_esp_uuid(ledger: dict, uid: str) -> None:
+    recorded = ledger.get("esp_uuid") or ""
+    if recorded and recorded != uid:
+        raise RuntimeError(
+            f"ESP UUID mismatch: ledger={recorded} mounted={uid}; refusing to touch ESP"
+        )
+    if not recorded:
+        ledger["esp_uuid"] = uid
+
+
+def ensure_esp_dir(rel_dir: str, created_dirs: list) -> None:
+    if not rel_dir or rel_dir == ".":
+        return
+    parts = Path(rel_dir).parts
+    cur = ESP
+    acc = Path()
+    for part in parts:
+        cur = cur / part
+        acc = acc / part
+        if not cur.exists():
+            cur.mkdir()
+            rel = str(acc)
+            if rel not in created_dirs:
+                created_dirs.append(rel)
+
+
+def atomic_install(src: Path, rel: str, ledger: dict, extra: dict | None = None) -> None:
+    if not src.is_file():
+        raise FileNotFoundError(f"Missing source asset: {src}")
+    src_hash = sha256_file(src)
+    dest = ESP / rel
+    files = ledger["files"]
+    created_dirs = ledger["created_dirs"]
+    meta = files.get(rel)
+
+    if dest.exists() or dest.is_symlink():
+        if dest.is_symlink() or not dest.is_file():
+            raise RuntimeError(f"Refusing to overwrite non-regular ESP path: {dest}")
+        cur_hash = sha256_file(dest)
+        if meta is not None:
+            ownership = meta.get("ownership")
+            if ownership == "owned":
+                if cur_hash != meta.get("sha256"):
+                    raise RuntimeError(
+                        f"Refusing to overwrite externally modified ESP file: {dest}"
+                    )
+                if cur_hash == src_hash:
+                    if extra:
+                        meta.update(extra)
+                        save_ledger(ledger)
+                    return
+            elif ownership == "preexisting":
+                if cur_hash == src_hash:
+                    return
+                raise RuntimeError(
+                    f"Refusing to overwrite preexisting ESP file with differing content: {dest}"
+                )
+            else:
+                raise RuntimeError(f"Unknown ledger ownership for {dest}: {ownership}")
+        else:
+            if cur_hash == src_hash:
+                entry = {"ownership": "preexisting", "sha256": src_hash}
+                if extra:
+                    entry.update(extra)
+                files[rel] = entry
+                save_ledger(ledger)
+                return
+            raise RuntimeError(
+                f"Refusing to overwrite preexisting ESP file with differing SHA256: {dest}"
+            )
+
+    ensure_esp_dir(str(Path(rel).parent), created_dirs)
+    fd, tmp_name = tempfile.mkstemp(prefix=".gaokun3-el2.", dir=str(dest.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as out_f, src.open("rb") as in_f:
+            shutil.copyfileobj(in_f, out_f, 1024 * 1024)
+            out_f.flush()
+            os.fsync(out_f.fileno())
+        os.replace(tmp_path, dest)
+        fsync_dir(dest.parent)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+    entry = {"ownership": "owned", "sha256": src_hash}
+    if extra:
+        entry.update(extra)
+    files[rel] = entry
+    save_ledger(ledger)
+
+
+def cmd_sync_assets() -> None:
+    uid = require_mounted_esp()
+    ledger = load_ledger()
+    verify_esp_uuid(ledger, uid)
+    save_ledger(ledger)
+
+    for src, rel in EFI_ASSETS:
+        atomic_install(src, rel, ledger, {"kind": "efi"})
+
+    for name in DSP_FILES:
+        src = FW_SRC_DIR / name
+        rel = f"firmware/qcom/sc8280xp/HUAWEI/gaokun3/{name}"
+        atomic_install(src, rel, ledger, {"kind": "firmware"})
+
+
+def verify_el2_uki(uki_path: Path) -> None:
+    sections = subprocess.run(
+        ["objdump", "-h", str(uki_path)],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    for sec in (".linux", ".initrd", ".dtb", ".cmdline", ".uname"):
+        if f" {sec} " not in sections:
+            raise RuntimeError(f"EL2 UKI missing required section {sec}")
+    with tempfile.TemporaryDirectory(prefix="gaokun3-el2-dtb.") as td:
+        dtb_out = Path(td) / "embedded.dtb"
+        subprocess.run(
+            ["objcopy", "--dump-section", f".dtb={dtb_out}", str(uki_path), "/dev/null"],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        blob = dtb_out.read_bytes()
+        if b"qcom,broken-reset" not in blob:
+            raise RuntimeError("EL2 UKI embedded .dtb does not contain qcom,broken-reset")
+
+
+def cmd_install_uki(kver: str, src_path: str, dest_rel: str, stamp_path: str, stamp_hash: str) -> None:
+    uid = require_mounted_esp()
+    ledger = load_ledger()
+    verify_esp_uuid(ledger, uid)
+    src = Path(src_path)
+    verify_el2_uki(src)
+    atomic_install(src, dest_rel, ledger, {"kind": "uki", "kver": kver, "stamp": stamp_path})
+    stamp = Path(stamp_path)
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    tmp = stamp.with_suffix(stamp.suffix + ".tmp")
+    tmp.write_text(stamp_hash + "\n")
+    os.replace(tmp, stamp)
+    print(f"Installed {ESP / dest_rel}")
+
+
+def cmd_remove_uki(kver: str) -> None:
+    if not LEDGER_PATH.is_file():
+        return
+    uid = require_mounted_esp()
+    ledger = load_ledger()
+    verify_esp_uuid(ledger, uid)
+    files = ledger.get("files", {})
+    changed = False
+    for rel, meta in list(files.items()):
+        if meta.get("kind") != "uki" or meta.get("kver") != kver:
+            continue
+        dest = ESP / rel
+        if meta.get("ownership") == "owned" and dest.is_file():
+            if sha256_file(dest) == meta.get("sha256"):
+                dest.unlink()
+                fsync_dir(dest.parent)
+                print(f"Removed {dest}")
+            else:
+                print(f"Keeping modified EL2 UKI: {dest}", file=sys.stderr)
+                continue
+        stamp = meta.get("stamp")
+        if stamp:
+            Path(stamp).unlink(missing_ok=True)
+        files.pop(rel, None)
+        changed = True
+    if changed:
+        save_ledger(ledger)
+
+
+def cmd_guard_remove() -> None:
+    if not LEDGER_PATH.is_file():
+        return
+    uid = require_mounted_esp()
+    ledger = load_ledger()
+    verify_esp_uuid(ledger, uid)
+
+
+def cmd_remove_all() -> None:
+    if not LEDGER_PATH.is_file():
+        return
+    uid = require_mounted_esp()
+    ledger = load_ledger()
+    verify_esp_uuid(ledger, uid)
+
+    kept = {}
+    for rel, meta in list(ledger.get("files", {}).items()):
+        dest = ESP / rel
+        if meta.get("ownership") != "owned":
+            print(f"Keeping preexisting ESP file: {dest}")
+            continue
+        if dest.is_file():
+            cur_hash = sha256_file(dest)
+            if cur_hash != meta.get("sha256"):
+                print(f"Keeping modified ESP file (SHA256 changed): {dest}", file=sys.stderr)
+                kept[rel] = meta
+                continue
+            dest.unlink()
+            fsync_dir(dest.parent)
+            print(f"Removed {dest}")
+        stamp = meta.get("stamp")
+        if stamp:
+            Path(stamp).unlink(missing_ok=True)
+
+    for rel in sorted(ledger.get("created_dirs", []), key=lambda s: s.count("/"), reverse=True):
+        d = ESP / rel
+        if d.is_dir():
+            try:
+                d.rmdir()
+                print(f"Removed empty ESP dir: {d}")
+            except OSError:
+                pass
+
+    if kept:
+        ledger["files"] = kept
+        save_ledger(ledger)
+    else:
+        LEDGER_PATH.unlink(missing_ok=True)
+        try:
+            STATE_DIR.rmdir()
+        except OSError:
+            pass
+
+
+def main() -> None:
+    if os.geteuid() != 0:
+        raise SystemExit("Run as root")
+    if len(sys.argv) < 2:
+        raise SystemExit("Usage: el2-esp {sync-assets|install-uki|remove-uki|guard-remove|remove-all}")
+    cmd = sys.argv[1]
+    if cmd == "sync-assets":
+        cmd_sync_assets()
+    elif cmd == "install-uki":
+        if len(sys.argv) != 7:
+            raise SystemExit("Usage: el2-esp install-uki KVER SRC DEST_REL STAMP HASH")
+        cmd_install_uki(*sys.argv[2:7])
+    elif cmd == "remove-uki":
+        if len(sys.argv) != 3:
+            raise SystemExit("Usage: el2-esp remove-uki KVER")
+        cmd_remove_uki(sys.argv[2])
+    elif cmd == "guard-remove":
+        cmd_guard_remove()
+    elif cmd == "remove-all":
+        cmd_remove_all()
+    else:
+        raise SystemExit(f"Unknown command: {cmd}")
+
+
+if __name__ == "__main__":
+    main()
