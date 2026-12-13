@@ -15,6 +15,7 @@ On current images the package source is already configured. Install `linux-gaoku
 - Kernel: native image, modules and optional external-module headers, built once for ARM64 and packaged as DEB (Ubuntu/Debian), RPM (Fedora) and Arch packages.
 - Firmware: device firmware and DSP companion; independent of kernel updates.
 - Support: hardware configuration and the shared UKI installation/update hook.
+- Optional EL2/KVM boot (`gaokun3-el2`, published with `support-v…`): adds a side-by-side `[EL2/KVM]` UKI entry (`*-el2.efi`) and ledger-tracked UEFI boot assets (`slbounce`, `qebspil`, `tcblaunch.exe`) without modifying default EL1 images.
 
 See [platform/README.md](platform/README.md) for build commands, installation and upgrades. [Releases](https://github.com/gaokun3/packages/releases) provide independently versioned `kernel-v…`, `firmware-v…`, `support-v…`, `sensors-config-v…` and userspace packages. Headers are not needed for ordinary desktop use.
 
