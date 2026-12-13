@@ -250,19 +250,20 @@ verify_kernel "$new"
 test -s "$mnt/boot/efi/EFI/Linux/$distro-$new-el2.efi"
 test -s "$mnt/var/lib/gaokun3/uki/$new-el2.sha256"
 
-# Removing the validation kernel must also clean up its EL2 UKI while keeping the previous one.
+# Downgrade tracking back to $old first so removing $new keeps gaokun3-el2 satisfied,
+# then verify removing $new cleans up its EL2 UKI while keeping $old's EL2 UKI intact.
+install_selected "$(dirname "$manifest")" tracking downgrade
 case "$distro" in
-    ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- remove -y linux-gaokun3 "linux-image-$new" "linux-modules-$new" ;;
+    ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- remove -y "linux-image-$new" "linux-modules-$new" ;;
     fedora)
         evr="$(python3 -c 'import json,sys; print(next(p["version"] for p in json.load(open(sys.argv[1]))["packages"] if p["role"]=="kernel"))' "$fixtures/kernel/manifest.json")"
-        run dnf5 --disable-repo="*" -y --setopt=clean_requirements_on_remove=False remove kernel-gaokun3 "kernel-gaokun3-core-$evr.aarch64" "kernel-gaokun3-modules-$evr.aarch64"
+        run dnf5 --disable-repo="*" -y --setopt=clean_requirements_on_remove=False remove "kernel-gaokun3-core-$evr.aarch64" "kernel-gaokun3-modules-$evr.aarch64"
         ;;
-    arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -R --noconfirm linux-gaokun3 "linux-gaokun3-runtime-${new/-gaokun3-/-}" ;;
+    arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -R --noconfirm "linux-gaokun3-runtime-${new/-gaokun3-/-}" ;;
 esac
 test ! -e "$mnt/boot/efi/EFI/Linux/$distro-$new-el2.efi"
 test ! -e "$mnt/var/lib/gaokun3/uki/$new-el2.sha256"
 test -s "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi"
-install_selected "$(dirname "$manifest")" tracking
 
 # Uninstalling gaokun3-el2 must leave zero residue on ESP and preserve the EL1 boot entry.
 case "$distro" in
