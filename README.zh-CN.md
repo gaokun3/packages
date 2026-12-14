@@ -15,8 +15,8 @@
 - **内核**在 ARM64 上构建一次，生成内核镜像、模块、DTB 和可选的外部模块头文件，再打包为 Ubuntu / Debian 共用的 DEB、Fedora RPM 和 Arch 包。
 - **固件**包含设备固件和 DSP 配套数据，可独立于内核更新。
 - **板级支持**包含硬件配置和安装、更新统一内核镜像（UKI）所用的公共钩子。
-- **可选 EL2/KVM 引导（`gaokun3-el2`）**随 `support-v…` 一同发布，按需安装后新增并存的 `[EL2/KVM]` UKI 启动项（`*-el2.efi`）及带账本追踪的 UEFI 引导资产（`slbounce`、`qebspil`、`tcblaunch.exe`），不影响默认 EL1 镜像。
-- **可选 Visor 图形引导器（`gaokun3-visor`）**随 `support-v…` 一同发布，按需安装后将适配触摸屏与华为 Logo 过渡的 Visor BootManager 部署到 `/boot/efi/EFI/visor` 并激活 `\EFI\BOOT\BOOTAA64.EFI`，完整保留 `systemd-boot`，与 `gaokun3-el2` 自动双向同步 EL2 驱动，卸载时按账本原子切回 `systemd-boot`。
+- **可选 EL2/KVM 引导**（`gaokun3-el2`）随 `support-v…` 一同发布，按需安装后新增并存的 `[EL2/KVM]` UKI 启动项（`*-el2.efi`）及带账本追踪的 UEFI 引导资产（`slbounce`、`qebspil`、`tcblaunch.exe`），不影响默认 EL1 镜像。
+- **可选 Visor 图形引导器**（`gaokun3-visor`）随 `support-v…` 一同发布，按需安装后将适配触摸屏与华为 Logo 过渡的 Visor BootManager 部署到 `/boot/efi/EFI/visor` 并激活 `\EFI\BOOT\BOOTAA64.EFI`，完整保留 `systemd-boot`，与 `gaokun3-el2` 自动双向同步 EL2 驱动，卸载时按账本原子切回 `systemd-boot`。
 
 构建、安装和升级步骤见[平台包指南](platform/README.zh-CN.md)。[Releases](https://github.com/gaokun3/packages/releases) 分别发布 `kernel-v…`、`firmware-v…`、`support-v…`、`sensors-config-v…` 和用户态包。普通桌面使用无需安装内核头文件。
 
