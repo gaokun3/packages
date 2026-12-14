@@ -25,8 +25,11 @@ build_el2="${GAOKUN3_BUILD_EL2:-0}"
 
 dir="/usr/lib/modules/$kver"
 image="${4:?kernel image}"
-dtb="$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb"
-dtb_el2="$dir/dtb/qcom/sc8280xp-huawei-gaokun3-el2.dtb"
+# Only use DTB paths here. Both UKIs always read the local /etc/kernel/cmdline.
+# shellcheck source=../boot.env
+. /usr/share/gaokun3/boot.env
+dtb="$dir/dtb/$KERNEL_DTB"
+dtb_el2="$dir/dtb/$KERNEL_DTB_EL2"
 test -s "$image"; test -s /etc/kernel/cmdline
 if [[ "$build_el1" = 1 ]]; then test -s "$dtb"; fi
 if [[ "$build_el2" = 1 ]]; then test -s "$dtb_el2"; fi

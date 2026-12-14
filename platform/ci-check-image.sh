@@ -18,17 +18,23 @@ trap cleanup EXIT
 mkdir "$mnt/root" "$mnt/esp"
 loop="$(losetup --show -fPr "$img")"
 udevadm settle || true
-for i in $(seq 1 20); do
+for _ in {1..20}; do
     [[ -b "${loop}p1" && -b "${loop}p2" ]] && break
     sleep 0.2
 done
 mount -o ro,noload "${loop}p2" "$mnt/root"
 mount -o ro "${loop}p1" "$mnt/esp"
 root="$mnt/root"
+here="$(cd -- "$(dirname -- "$0")" && pwd)"
+cmp "$here/boot.env" "$root/usr/share/gaokun3/boot.env"
+. "$here/boot.env"
+test "$(cat "$root/etc/kernel/devicetree")" = "$KERNEL_DTB"
+uuid="$(blkid -s UUID -o value "${loop}p2")"
+[[ "$(cat "$root/etc/kernel/cmdline") " == "root=UUID=$uuid rw $KERNEL_CMDLINE_DEFAULT "* ]]
 test -s "$root/usr/lib/modules/$kver/vmlinuz"
 test -s "$root/usr/lib/modules/$kver/modules.dep"
-test -s "$root/usr/lib/modules/$kver/dtb/qcom/sc8280xp-huawei-gaokun3.dtb"
-test -s "$root/usr/lib/modules/$kver/dtb/qcom/sc8280xp-huawei-gaokun3-el2.dtb"
+test -s "$root/usr/lib/modules/$kver/dtb/$KERNEL_DTB"
+test -s "$root/usr/lib/modules/$kver/dtb/$KERNEL_DTB_EL2"
 test ! -e "$root/usr/share/gaokun3/el2-version"
 test ! -e "$mnt/esp/EFI/Linux/$distro-$kver-el2.efi"
 test ! -e "$mnt/esp/EFI/systemd/drivers/slbounceaa64.efi"

@@ -2,6 +2,7 @@
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "$0")" && pwd)"
 . "$HERE/versions.env"
+. "$HERE/boot.env"
 KERNEL_REVISION="${PLATFORM_KERNEL_REVISION:-$KERNEL_REVISION}"
 [[ "$KERNEL_REVISION" =~ ^[1-9][0-9]*$ ]]
 mode="${1:-all}"
@@ -91,6 +92,7 @@ build_firmware() {
 build_support() {
     local d="$out/support" b="$HERE/board"
     rm -rf "$d"
+    install -Dm0644 "$HERE/boot.env" "$d/usr/share/gaokun3/boot.env"
     install -Dm0755 "$HERE/uki/gaokun3-uki" "$d/usr/bin/gaokun3-uki"
     install -Dm0755 "$HERE/uki/90-gaokun3-uki.install" "$d/usr/lib/gaokun3/90-gaokun3-uki.install"
     install -Dm0755 "$HERE/uki/el2-esp" "$d/usr/libexec/gaokun3/el2-esp"

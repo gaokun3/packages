@@ -84,16 +84,21 @@ if [[ -s /usr/share/gaokun3/el2-version ]]; then
     /usr/libexec/gaokun3/el2-esp sync-assets
 fi
 
+# Resolve each DTB inside its own kernel tree. Older kernels may lack EL2.
+# shellcheck source=../boot.env
+. /usr/share/gaokun3/boot.env
 shopt -s nullglob
 for marker in /usr/lib/modules/*/gaokun3-kernel; do
     dir="$(dirname "$marker")"; kver="$(basename "$dir")"
     [[ "$kver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3-[0-9]+$ ]] || continue
-    [[ -s "$dir/vmlinuz" && -d "$dir/kernel" && -s "$dir/modules.order" && -s "$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb" ]] || { echo "Incomplete kernel: $kver" >&2; exit 1; }
+    dtb="$dir/dtb/$KERNEL_DTB"
+    dtb_el2="$dir/dtb/$KERNEL_DTB_EL2"
+    [[ -s "$dir/vmlinuz" && -d "$dir/kernel" && -s "$dir/modules.order" && -s "$dtb" ]] || { echo "Incomplete kernel: $kver" >&2; exit 1; }
 
     stamp="/var/lib/gaokun3/uki/$kver.sha256"
     image="/boot/efi/EFI/Linux/$token-$kver.efi"
     # Versions are immutable. Incorporate firmware, support and local boot config.
-    hash="$( { sha256sum "$marker" "$dir/vmlinuz" "$dir/dtb/qcom/sc8280xp-huawei-gaokun3.dtb" /etc/kernel/cmdline /etc/kernel/entry-token /usr/share/gaokun3/{firmware,support}-version; if [[ -f /etc/kernel/uki.conf ]]; then sha256sum /etc/kernel/uki.conf; fi; } | sha256sum | cut -d' ' -f1)"
+    hash="$( { sha256sum "$marker" "$dir/vmlinuz" "$dtb" /etc/kernel/cmdline /etc/kernel/entry-token /usr/share/gaokun3/{firmware,support}-version; if [[ -f /etc/kernel/uki.conf ]]; then sha256sum /etc/kernel/uki.conf; fi; } | sha256sum | cut -d' ' -f1)"
     need_el1=1
     if [[ "$action" = sync && -s "$image" && -f "$stamp" && "$(cat "$stamp")" = "$hash" ]]; then
         need_el1=0
@@ -103,7 +108,6 @@ for marker in /usr/lib/modules/*/gaokun3-kernel; do
     stamp_el2="/var/lib/gaokun3/uki/$kver-el2.sha256"
     image_el2="/boot/efi/EFI/Linux/$token-$kver-el2.efi"
     hash_el2=""
-    dtb_el2="$dir/dtb/qcom/sc8280xp-huawei-gaokun3-el2.dtb"
     if [[ "$el2_enabled" -eq 1 && -s "$dtb_el2" ]]; then
         hash_el2="$( { sha256sum "$marker" "$dir/vmlinuz" "$dtb_el2" /etc/kernel/cmdline /etc/kernel/entry-token /usr/share/gaokun3/{firmware,support,el2}-version; if [[ -f /etc/kernel/uki.conf ]]; then sha256sum /etc/kernel/uki.conf; fi; } | sha256sum | cut -d' ' -f1)"
         if [[ "$action" = rebuild || ! -s "$image_el2" || ! -f "$stamp_el2" || "$(cat "$stamp_el2")" != "$hash_el2" ]]; then
