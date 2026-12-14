@@ -4,7 +4,7 @@
 
 内核、固件和板级支持在 [versions.env](versions.env) 中独立管理版本。源码来自 [gaokun3/linux](https://github.com/gaokun3/linux) 和 [gaokun3/firmware](https://github.com/gaokun3/firmware/blob/main/README.zh-CN.md)。镜像构建器直接安装原生包。
 
-[boot.env](boot.env) 定义每个内核的 `dtb/` 目录下的相对路径和新镜像的板级默认启动参数。`gaokun3-support` 将它安装到 `/usr/share/gaokun3/boot.env`。DTB 路径应保持与旧内核包兼容。缺少 EL2 DTB 的内核只生成 EL1 启动项。两种 UKI 均直接读取本机的 `/etc/kernel/cmdline`，升级软件包时保留用户配置，包括用户主动删除的参数。
+[boot.env](boot.env) 定义每个内核的 `dtb/` 目录下的相对路径和新镜像的板级默认启动参数。`gaokun3-support` 将它安装到 `/usr/share/gaokun3/boot.env`。DTB 路径应保持与旧内核包兼容。缺少 EL2 DTB 的内核只生成 EL1 启动项。EL1 UKI 原样读取本机的 `/etc/kernel/cmdline`，EL2 UKI 在读取时仅剥离 `arm64.nopauth` 以启用硬件 PAC；升级软件包时保留用户对 `/etc/kernel/cmdline` 的修改，包括用户主动删除的参数。
 
 ## 构建
 

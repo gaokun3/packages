@@ -25,7 +25,8 @@ build_el2="${GAOKUN3_BUILD_EL2:-0}"
 
 dir="/usr/lib/modules/$kver"
 image="${4:?kernel image}"
-# Only use DTB paths here. Both UKIs always read the local /etc/kernel/cmdline.
+# Only use DTB paths here. EL1 reads /etc/kernel/cmdline verbatim; EL2 strips
+# only arm64.nopauth so hardware PAC stays enabled without breaking EL1.
 # shellcheck source=../boot.env
 . /usr/share/gaokun3/boot.env
 dtb="$dir/dtb/$KERNEL_DTB"
@@ -92,8 +93,16 @@ if not found:
     out.append('PRETTY_NAME="Linux [EL2/KVM]"')
 dst.write_text("\n".join(out) + "\n")
 PY
+    python3 - /etc/kernel/cmdline "$tmp/cmdline-el2" <<'PY'
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text()
+el2 = re.sub(r'(^|[ \t]+)arm64\.nopauth(?=$|[ \t\r\n])', r'\1', text)
+el2 = re.sub(r'[ \t]+', ' ', el2).strip()
+Path(sys.argv[2]).write_text(el2 + "\n")
+PY
     "$ukify" build --linux="$image" --initrd="$tmp/initrd" --devicetree="$dtb_el2" \
-        --cmdline=@/etc/kernel/cmdline --os-release="@$tmp/os-release-el2" --uname="$kver" \
+        --cmdline="@$tmp/cmdline-el2" --os-release="@$tmp/os-release-el2" --uname="$kver" \
         --stub="$stub" --output="$tmp/uki-el2.efi"
     test -s "$tmp/uki-el2.efi"
     /usr/libexec/gaokun3/el2-esp install-uki "$kver" "$tmp/uki-el2.efi" \

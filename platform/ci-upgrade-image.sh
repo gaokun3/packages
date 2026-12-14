@@ -155,11 +155,11 @@ install_selected() {
     esac
 }
 verify_boot() {
-    local uki="$1" dtb="$2" size offset
+    local uki="$1" dtb="$2" want_cmdline="${3:-$expected_cmdline}" size offset
     test "$(cat "$mnt/etc/kernel/cmdline")" = "$expected_cmdline"
     # Read the PE sections directly. Never rewrite the UKI being tested.
     read -r size offset < <(objdump -h "$uki" | awk '$2 == ".cmdline" {print $3, $6}')
-    test "$(dd if="$uki" bs=1 skip="$((16#$offset))" count="$((16#$size))" status=none | tr -d '\0')" = "$expected_cmdline"
+    test "$(dd if="$uki" bs=1 skip="$((16#$offset))" count="$((16#$size))" status=none | tr -d '\0')" = "$want_cmdline"
     offset="$(objdump -h "$uki" | awk '$2 == ".dtb" {print $6}')"
     cmp -n "$(stat -c %s "$dtb")" "$dtb" "$uki" 0 "$((16#$offset))"
 }
@@ -181,8 +181,10 @@ verify_kernel() {
 hashfile() { sha256sum "$1" | cut -d' ' -f1; }
 expected_cmdline="$(cat "$mnt/etc/kernel/cmdline")"
 verify_kernel "$old"
-# Simulate a user replacing the board defaults on the disposable image.
-expected_cmdline="${expected_cmdline%% *} rw gaokun3.ci=manual"
+# Simulate a user replacing the board defaults on the disposable image while
+# keeping arm64.nopauth (which EL1 keeps and EL2 strips for hardware PAC).
+expected_cmdline="${expected_cmdline%% *} rw arm64.nopauth gaokun3.ci=manual"
+expected_el2_cmdline="${expected_cmdline/ arm64.nopauth/}"
 printf '%s\n' "$expected_cmdline" > "$mnt/etc/kernel/cmdline"
 run gaokun3-uki sync
 verify_kernel "$old"
@@ -260,7 +262,7 @@ run gaokun3-uki sync
 test "$el1_hash_before" = "$(hashfile "$old_uki")"
 test "$loader_hash_before" = "$(hashfile "$mnt/boot/efi/loader/loader.conf")"
 test -s "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi"
-verify_boot "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi" "$old_el2_dtb"
+verify_boot "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi" "$old_el2_dtb" "$expected_el2_cmdline"
 test -s "$mnt/var/lib/gaokun3/uki/$old-el2.sha256"
 test -s "$mnt/var/lib/gaokun3/el2/ledger.json"
 for f in EFI/systemd/drivers/slbounceaa64.efi EFI/systemd/drivers/qebspilaa64.efi tcblaunch.exe \
@@ -274,7 +276,7 @@ done
 install_selected "$fixtures/kernel" "$roles"
 verify_kernel "$new"
 test -s "$mnt/boot/efi/EFI/Linux/$distro-$new-el2.efi"
-verify_boot "$mnt/boot/efi/EFI/Linux/$distro-$new-el2.efi" "$mnt/usr/lib/modules/$new/dtb/$KERNEL_DTB_EL2"
+verify_boot "$mnt/boot/efi/EFI/Linux/$distro-$new-el2.efi" "$mnt/usr/lib/modules/$new/dtb/$KERNEL_DTB_EL2" "$expected_el2_cmdline"
 test -s "$mnt/var/lib/gaokun3/uki/$new-el2.sha256"
 
 # Downgrade tracking back to $old first so removing $new keeps gaokun3-el2 satisfied,

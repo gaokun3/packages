@@ -4,7 +4,7 @@
 
 Kernel, firmware and hardware support have independent versions in versions.env. The pinned kernel is from gaokun3/linux; the firmware snapshot comes from [gaokun3/firmware](https://github.com/gaokun3/firmware). The image builder installs these packages; it does not compile the kernel or copy firmware.
 
-[boot.env](boot.env) defines stable DTB paths relative to each kernel’s `dtb/` directory and the board arguments for new images. `gaokun3-support` installs it at `/usr/share/gaokun3/boot.env`. Keep the paths compatible with previous kernel packages. A kernel without its own EL2 DTB keeps only its EL1 entry. Both UKIs read the device’s `/etc/kernel/cmdline` verbatim. Package upgrades leave that file alone, including arguments the user has removed.
+[boot.env](boot.env) defines stable DTB paths relative to each kernel’s `dtb/` directory and the board arguments for new images. `gaokun3-support` installs it at `/usr/share/gaokun3/boot.env`. Keep the paths compatible with previous kernel packages. A kernel without its own EL2 DTB keeps only its EL1 entry. The EL1 UKI reads `/etc/kernel/cmdline` verbatim, while the EL2 UKI reads `/etc/kernel/cmdline` and strips only `arm64.nopauth` so hardware PAC stays enabled in EL2. Package upgrades leave `/etc/kernel/cmdline` alone, including arguments the user has removed.
 
 ## Build
 
