@@ -1,0 +1,495 @@
+#!/usr/bin/env python3
+"""Strict-ledger ESP manager for optional Visor BootManager on Gaokun3."""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ESP = Path("/boot/efi")
+VISOR_SRC = Path("/usr/lib/gaokun3/visor")
+ASSETS_SRC = VISOR_SRC / "assets"
+EL2_ESP = Path("/usr/libexec/gaokun3/el2-esp")
+EL2_VERSION = Path("/usr/share/gaokun3/el2-version")
+STATE_DIR = Path("/var/lib/gaokun3/visor")
+BACKUP_DIR = STATE_DIR / "backup"
+BACKUP_BOOT_EFI = BACKUP_DIR / "BOOTAA64.EFI"
+LEDGER_PATH = STATE_DIR / "ledger.json"
+LOCK_PATH = Path("/run/lock/gaokun3-visor.lock")
+
+BOOT_EFI_REL = "EFI/BOOT/BOOTAA64.EFI"
+SYSTEMD_BOOT_REL = "EFI/systemd/systemd-bootaa64.efi"
+VISOR_EFI_REL = "EFI/visor/visor_aa64.efi"
+VISOR_CONF_REL = "EFI/visor/boot.conf"
+RUNTIME_FILES = (
+    "EFI/visor/boot.log",
+    "EFI/visor/state.dat",
+)
+
+
+def is_deferred() -> bool:
+    if os.environ.get("GAOKUN3_UKI_DEFER", "0") == "1":
+        return True
+    cmdline = Path("/etc/kernel/cmdline")
+    token = Path("/etc/kernel/entry-token")
+    if not (cmdline.is_file() and cmdline.stat().st_size > 0 and token.is_file() and token.stat().st_size > 0):
+        return True
+    return False
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def fsync_dir(path: Path) -> None:
+    try:
+        fd = os.open(str(path), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def atomic_copy(src: Path, dest: Path, prefix: str = ".gaokun3-visor.") -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=prefix, dir=str(dest.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as out_f, src.open("rb") as in_f:
+            shutil.copyfileobj(in_f, out_f, 1024 * 1024)
+            out_f.flush()
+            os.fsync(out_f.fileno())
+        os.replace(tmp_path, dest)
+        fsync_dir(dest.parent)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def require_mounted_esp() -> str:
+    res = subprocess.run(["mountpoint", "-q", str(ESP)])
+    if res.returncode != 0:
+        raise RuntimeError(f"{ESP} is not mounted; refusing to modify ESP")
+    uid = subprocess.run(
+        ["findmnt", "-no", "UUID", str(ESP)],
+        capture_output=True, text=True, check=False,
+    ).stdout.strip()
+    if not uid:
+        src = subprocess.run(
+            ["findmnt", "-no", "SOURCE", str(ESP)],
+            capture_output=True, text=True, check=False,
+        ).stdout.strip()
+        if src:
+            uid = subprocess.run(
+                ["blkid", "-s", "UUID", "-o", "value", src],
+                capture_output=True, text=True, check=False,
+            ).stdout.strip()
+    if not uid:
+        raise RuntimeError(f"Unable to determine filesystem UUID for {ESP}")
+    return uid
+
+
+def load_ledger() -> dict:
+    if LEDGER_PATH.is_file():
+        return json.loads(LEDGER_PATH.read_text())
+    return {"version": 1, "esp_uuid": "", "boot_efi": None, "files": {}, "created_dirs": []}
+
+
+def save_ledger(ledger: dict) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_DIR / ".ledger.json.tmp"
+    with tmp.open("w") as f:
+        json.dump(ledger, f, indent=2, sort_keys=True)
+        f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, LEDGER_PATH)
+    fsync_dir(STATE_DIR)
+
+
+def verify_esp_uuid(ledger: dict, uid: str) -> None:
+    recorded = ledger.get("esp_uuid") or ""
+    if recorded and recorded != uid:
+        raise RuntimeError(
+            f"ESP UUID mismatch: ledger={recorded} mounted={uid}; refusing to touch ESP"
+        )
+    if not recorded:
+        ledger["esp_uuid"] = uid
+
+
+def ensure_esp_dir(rel_dir: str, created_dirs: list) -> None:
+    if not rel_dir or rel_dir == ".":
+        return
+    parts = Path(rel_dir).parts
+    cur = ESP
+    acc = Path()
+    for part in parts:
+        cur = cur / part
+        acc = acc / part
+        if not cur.exists():
+            cur.mkdir()
+            rel = str(acc)
+            if rel not in created_dirs:
+                created_dirs.append(rel)
+
+
+def atomic_install_file(
+    src: Path,
+    rel: str,
+    ledger: dict,
+    kind: str,
+    preserve_if_modified: bool = False,
+) -> None:
+    if not src.is_file():
+        raise FileNotFoundError(f"Missing source asset: {src}")
+    src_hash = sha256_file(src)
+    dest = ESP / rel
+    files = ledger["files"]
+    created_dirs = ledger["created_dirs"]
+    meta = files.get(rel)
+
+    if dest.exists() or dest.is_symlink():
+        if dest.is_symlink() or not dest.is_file():
+            raise RuntimeError(f"Refusing to overwrite non-regular ESP path: {dest}")
+        cur_hash = sha256_file(dest)
+        if meta is not None:
+            ownership = meta.get("ownership")
+            if ownership == "owned":
+                if cur_hash != meta.get("sha256"):
+                    if preserve_if_modified:
+                        print(f"Preserving user-modified ESP file: {dest}")
+                        return
+                    raise RuntimeError(
+                        f"Refusing to overwrite externally modified ESP file: {dest}"
+                    )
+                if cur_hash == src_hash:
+                    if meta.get("kind") != kind:
+                        meta["kind"] = kind
+                        save_ledger(ledger)
+                    return
+            elif ownership == "preexisting":
+                if preserve_if_modified or cur_hash == src_hash:
+                    return
+                raise RuntimeError(
+                    f"Refusing to overwrite preexisting ESP file with differing content: {dest}"
+                )
+            else:
+                raise RuntimeError(f"Unknown ledger ownership for {dest}: {ownership}")
+        else:
+            if cur_hash == src_hash:
+                files[rel] = {"ownership": "preexisting", "sha256": src_hash, "kind": kind}
+                save_ledger(ledger)
+                return
+            if preserve_if_modified:
+                print(f"Preserving preexisting ESP config: {dest}")
+                files[rel] = {"ownership": "preexisting", "sha256": cur_hash, "kind": kind}
+                save_ledger(ledger)
+                return
+            raise RuntimeError(
+                f"Refusing to overwrite preexisting ESP file with differing SHA256: {dest}"
+            )
+
+    ensure_esp_dir(str(Path(rel).parent), created_dirs)
+    atomic_copy(src, dest)
+    files[rel] = {"ownership": "owned", "sha256": src_hash, "kind": kind}
+    save_ledger(ledger)
+
+
+def collect_assets() -> list[tuple[Path, str]]:
+    if not ASSETS_SRC.is_dir():
+        raise FileNotFoundError(f"Missing Visor assets directory: {ASSETS_SRC}")
+    out = []
+    for p in sorted(ASSETS_SRC.rglob("*")):
+        if p.is_file() and not p.is_symlink():
+            rel = "EFI/visor/" + p.relative_to(ASSETS_SRC).as_posix()
+            out.append((p, rel))
+    if not out:
+        raise RuntimeError(f"No Visor assets found under {ASSETS_SRC}")
+    return out
+
+
+def install_boot_efi(visor_efi: Path, ledger: dict) -> None:
+    new_hash = sha256_file(visor_efi)
+    boot_dest = ESP / BOOT_EFI_REL
+    sd_boot = ESP / SYSTEMD_BOOT_REL
+    boot_meta = ledger.get("boot_efi")
+
+    if boot_meta is None:
+        if boot_dest.is_symlink() or (boot_dest.exists() and not boot_dest.is_file()):
+            raise RuntimeError(f"Refusing to overwrite non-regular ESP path: {boot_dest}")
+        backup_src = None
+        preexisting = False
+        if boot_dest.is_file():
+            cur_hash = sha256_file(boot_dest)
+            preexisting = True
+            if cur_hash == new_hash and sd_boot.is_file() and sha256_file(sd_boot) != new_hash:
+                # Visor binary already copied manually; back up systemd-boot so uninstall restores it.
+                backup_src = sd_boot
+            else:
+                backup_src = boot_dest
+        elif sd_boot.is_file():
+            backup_src = sd_boot
+
+        prev_hash = ""
+        backup_path_str = ""
+        if backup_src is not None:
+            BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+            atomic_copy(backup_src, BACKUP_BOOT_EFI, prefix=".backup.")
+            prev_hash = sha256_file(BACKUP_BOOT_EFI)
+            backup_path_str = str(BACKUP_BOOT_EFI)
+
+        ensure_esp_dir(str(Path(BOOT_EFI_REL).parent), ledger["created_dirs"])
+        boot_meta = {
+            "rel": BOOT_EFI_REL,
+            "installed_sha256": "",
+            "previous_sha256": prev_hash,
+            "backup_path": backup_path_str,
+            "preexisting": preexisting,
+        }
+        ledger["boot_efi"] = boot_meta
+        save_ledger(ledger)
+
+        atomic_copy(visor_efi, boot_dest)
+        boot_meta["installed_sha256"] = new_hash
+        save_ledger(ledger)
+        print(f"Activated Visor at {boot_dest}")
+        return
+
+    # Upgrade / reinstall path: preserve original backup_path & previous_sha256.
+    if boot_dest.exists():
+        if boot_dest.is_symlink() or not boot_dest.is_file():
+            raise RuntimeError(f"Refusing to overwrite non-regular ESP path: {boot_dest}")
+        cur_hash = sha256_file(boot_dest)
+        installed_hash = boot_meta.get("installed_sha256") or ""
+        if cur_hash == new_hash:
+            if installed_hash != new_hash:
+                boot_meta["installed_sha256"] = new_hash
+                save_ledger(ledger)
+            return
+        if installed_hash and cur_hash != installed_hash:
+            print(
+                f"Warning: {boot_dest} was modified externally; not overwriting it",
+                file=sys.stderr,
+            )
+            return
+    else:
+        ensure_esp_dir(str(Path(BOOT_EFI_REL).parent), ledger["created_dirs"])
+
+    atomic_copy(visor_efi, boot_dest)
+    boot_meta["installed_sha256"] = new_hash
+    save_ledger(ledger)
+    print(f"Updated Visor at {boot_dest}")
+
+
+def resolve_restore_source(boot_meta: dict) -> tuple[Path | None, str]:
+    backup_str = boot_meta.get("backup_path") or ""
+    prev_hash = boot_meta.get("previous_sha256") or ""
+    if backup_str:
+        backup = Path(backup_str)
+        if backup.is_file():
+            bhash = sha256_file(backup)
+            if not prev_hash or bhash == prev_hash:
+                return backup, bhash
+    sd_boot = ESP / SYSTEMD_BOOT_REL
+    if sd_boot.is_file():
+        return sd_boot, sha256_file(sd_boot)
+    return None, ""
+
+
+def cmd_install() -> None:
+    if is_deferred():
+        print("Gaokun3 Visor: deferred until image boot configuration exists")
+        return
+    uid = require_mounted_esp()
+    ledger = load_ledger()
+    verify_esp_uuid(ledger, uid)
+    save_ledger(ledger)
+
+    visor_efi = VISOR_SRC / "visor_aa64.efi"
+    visor_conf = VISOR_SRC / "boot.conf"
+    assets = collect_assets()
+
+    atomic_install_file(visor_efi, VISOR_EFI_REL, ledger, kind="efi")
+    atomic_install_file(visor_conf, VISOR_CONF_REL, ledger, kind="config", preserve_if_modified=True)
+
+    current_asset_rels = set()
+    for src, rel in assets:
+        current_asset_rels.add(rel)
+        atomic_install_file(src, rel, ledger, kind="asset")
+
+    # Prune obsolete assets removed in newer Visor releases (only if unmodified).
+    changed = False
+    for rel, meta in list(ledger.get("files", {}).items()):
+        if meta.get("kind") == "asset" and rel not in current_asset_rels:
+            dest = ESP / rel
+            if meta.get("ownership") == "owned" and dest.is_file():
+                if sha256_file(dest) == meta.get("sha256"):
+                    dest.unlink()
+                    fsync_dir(dest.parent)
+                else:
+                    continue
+            ledger["files"].pop(rel, None)
+            changed = True
+    if changed:
+        save_ledger(ledger)
+
+    # Activate at \EFI\BOOT\BOOTAA64.EFI only after \EFI\visor\ is complete.
+    install_boot_efi(visor_efi, ledger)
+
+    # If gaokun3-el2 is already installed, sync EL2 EFI drivers into \EFI\visor\drivers\.
+    if EL2_VERSION.is_file() and EL2_ESP.is_file() and os.access(EL2_ESP, os.X_OK):
+        subprocess.run([str(EL2_ESP), "sync-assets"], check=True)
+
+
+def cmd_guard_remove() -> None:
+    if is_deferred() or not LEDGER_PATH.is_file():
+        return
+    uid = require_mounted_esp()
+    ledger = load_ledger()
+    verify_esp_uuid(ledger, uid)
+    boot_meta = ledger.get("boot_efi")
+    if not boot_meta:
+        return
+    boot_dest = ESP / boot_meta.get("rel", BOOT_EFI_REL)
+    installed_hash = boot_meta.get("installed_sha256") or ""
+    if boot_dest.is_file() and installed_hash and sha256_file(boot_dest) == installed_hash:
+        src, _ = resolve_restore_source(boot_meta)
+        if src is None:
+            raise RuntimeError(
+                f"No backup or {ESP / SYSTEMD_BOOT_REL} available to restore {boot_dest}; refusing to leave system unbootable"
+            )
+
+
+def cmd_remove(purge: bool) -> None:
+    if is_deferred() or not LEDGER_PATH.is_file():
+        return
+    uid = require_mounted_esp()
+    ledger = load_ledger()
+    verify_esp_uuid(ledger, uid)
+
+    # 1. Restore \EFI\BOOT\BOOTAA64.EFI first so the system stays bootable at every step.
+    boot_meta = ledger.get("boot_efi")
+    if boot_meta:
+        boot_dest = ESP / boot_meta.get("rel", BOOT_EFI_REL)
+        installed_hash = boot_meta.get("installed_sha256") or ""
+        if boot_dest.is_file() and installed_hash:
+            cur_hash = sha256_file(boot_dest)
+            if cur_hash == installed_hash:
+                src, expected_hash = resolve_restore_source(boot_meta)
+                if src is None:
+                    raise RuntimeError(
+                        f"Cannot restore {boot_dest}: neither backup nor {ESP / SYSTEMD_BOOT_REL} exists"
+                    )
+                atomic_copy(src, boot_dest)
+                if sha256_file(boot_dest) != expected_hash:
+                    raise RuntimeError(f"Restored {boot_dest} failed SHA256 verification")
+                print(f"Restored {boot_dest} from {src}")
+            else:
+                print(
+                    f"Keeping externally modified {boot_dest} (SHA256 changed)",
+                    file=sys.stderr,
+                )
+        backup_str = boot_meta.get("backup_path") or ""
+        if backup_str:
+            Path(backup_str).unlink(missing_ok=True)
+        ledger["boot_efi"] = None
+        save_ledger(ledger)
+
+    # 2. Ask el2-esp to remove its synced copies under \EFI\visor\drivers\ before cleaning \EFI\visor\.
+    if EL2_ESP.is_file() and os.access(EL2_ESP, os.X_OK):
+        subprocess.run([str(EL2_ESP), "unsync-visor"], check=True)
+
+    # 3. Clean Visor runtime files (\EFI\visor\boot.log, state.dat).
+    for rel in RUNTIME_FILES:
+        p = ESP / rel
+        if p.is_file() and not p.is_symlink():
+            p.unlink()
+            fsync_dir(p.parent)
+            print(f"Removed {p}")
+
+    # 4. Clean ledger-tracked files.
+    kept = {}
+    for rel, meta in list(ledger.get("files", {}).items()):
+        dest = ESP / rel
+        kind = meta.get("kind", "")
+        ownership = meta.get("ownership")
+        if ownership != "owned":
+            if purge and kind == "config" and dest.is_file() and not dest.is_symlink():
+                dest.unlink()
+                fsync_dir(dest.parent)
+                print(f"Purged {dest}")
+                continue
+            if not purge and kind == "config" and dest.is_file():
+                kept[rel] = meta
+            print(f"Keeping preexisting ESP file: {dest}")
+            continue
+        if dest.is_file() and not dest.is_symlink():
+            cur_hash = sha256_file(dest)
+            if cur_hash != meta.get("sha256"):
+                if purge and kind == "config":
+                    dest.unlink()
+                    fsync_dir(dest.parent)
+                    print(f"Purged modified config: {dest}")
+                    continue
+                print(f"Keeping modified ESP file (SHA256 changed): {dest}", file=sys.stderr)
+                kept[rel] = meta
+                continue
+            dest.unlink()
+            fsync_dir(dest.parent)
+            print(f"Removed {dest}")
+
+    # 5. Remove empty created directories in reverse depth order.
+    remaining_dirs = []
+    for rel in sorted(ledger.get("created_dirs", []), key=lambda s: s.count("/"), reverse=True):
+        d = ESP / rel
+        if d.is_dir():
+            try:
+                d.rmdir()
+                print(f"Removed empty ESP dir: {d}")
+            except OSError:
+                remaining_dirs.append(rel)
+
+    if kept:
+        ledger["files"] = kept
+        ledger["created_dirs"] = remaining_dirs
+        save_ledger(ledger)
+    else:
+        LEDGER_PATH.unlink(missing_ok=True)
+        for d in (BACKUP_DIR, STATE_DIR):
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+
+
+def main() -> None:
+    if os.geteuid() != 0:
+        raise SystemExit("Run as root")
+    if len(sys.argv) != 2 or sys.argv[1] not in ("install", "guard-remove", "remove", "purge"):
+        raise SystemExit("Usage: visor-esp {install|guard-remove|remove|purge}")
+    cmd = sys.argv[1]
+    LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with LOCK_PATH.open("w") as lock_f:
+        fcntl.flock(lock_f.fileno(), fcntl.LOCK_EX)
+        if cmd == "install":
+            cmd_install()
+        elif cmd == "guard-remove":
+            cmd_guard_remove()
+        elif cmd == "remove":
+            cmd_remove(purge=False)
+        elif cmd == "purge":
+            cmd_remove(purge=True)
+
+
+if __name__ == "__main__":
+    main()

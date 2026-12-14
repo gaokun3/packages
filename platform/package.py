@@ -86,6 +86,16 @@ def package_plan(fmt, payload):
             "arch": (f"{support}>={sup_ver}", fwname, f"linux-gaokun3>={min_kver}"),
         }[fmt]
         add("gaokun3-el2", v["SUPPORT_VERSION"], v["SUPPORT_REVISION"], anyarch, "el2", ("el2",), el2_deps, "el2")
+    if (payload / "visor").is_dir():
+        sup_ver = v["SUPPORT_VERSION"] + "-" + v["SUPPORT_REVISION"]
+        if (payload / "visor/usr/share/gaokun3/visor-version").read_text().strip() != sup_ver:
+            raise ValueError("Visor payload revision mismatch")
+        visor_deps = {
+            "deb": (f"{support} (>= {sup_ver})",),
+            "rpm": (f"{support} >= {sup_ver}",),
+            "arch": (f"{support}>={sup_ver}",),
+        }[fmt]
+        add("gaokun3-visor", v["SUPPORT_VERSION"], v["SUPPORT_REVISION"], anyarch, "visor", ("visor",), visor_deps, "visor")
     if krel:
         if (payload / "kernel.commit").read_text().strip() != v["KERNEL_COMMIT"]:
             raise ValueError("Kernel payload source mismatch")
@@ -168,6 +178,7 @@ Type = Path
 Operation = Remove
 Target = usr/lib/modules/*/gaokun3-kernel
 Target = usr/share/gaokun3/el2-version
+Target = usr/share/gaokun3/visor-version
 
 [Action]
 Description = Protect the running Gaokun3 kernel and boot entry
@@ -189,7 +200,7 @@ def deb(item, stage, out, krel):
     ver = item["version"] + "-" + item["release"]
     fields = [f"Package: {item['name']}", f"Version: {ver}", f"Architecture: {item['arch']}",
               "Maintainer: Gaokun3 project <gaokun3@users.noreply.github.com>",
-              "Section: kernel" if item["role"] not in ("firmware", "support", "el2") else "Section: misc",
+              "Section: kernel" if item["role"] not in ("firmware", "support", "el2", "visor") else "Section: misc",
               "Priority: optional", f"Description: Gaokun3 {item['role']} package"]
     if item["deps"]:
         fields.append("Depends: " + ", ".join(item["deps"]))
@@ -202,6 +213,8 @@ def deb(item, stage, out, krel):
         if hook == "support":
             (control / "triggers").write_text("interest-noawait gaokun3-uki-refresh\n")
             script = '#!/bin/sh\nset -e\ncase "$1" in\n  configure) ' + UCM_REFRESH + '; dpkg-trigger --no-await gaokun3-uki-refresh ;;\n  triggered) ' + REFRESH + ' ;;\nesac\n'
+        elif hook == "visor":
+            script = '#!/bin/sh\nset -e\nif [ "$1" = configure ] && [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp install; fi\n'
         else:
             script = '#!/bin/sh\nset -e\nif [ "$1" = configure ]; then dpkg-trigger --no-await gaokun3-uki-refresh; fi\n'
         (control / "postinst").write_text(script)
@@ -216,6 +229,11 @@ def deb(item, stage, out, krel):
         (control / "prerm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] || [ "$1" = deconfigure ]; then if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki guard-remove-el2; fi; fi\n')
         (control / "prerm").chmod(0o755)
         (control / "postrm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] || [ "$1" = purge ]; then if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove-el2; fi; fi\n')
+        (control / "postrm").chmod(0o755)
+    if hook == "visor":
+        (control / "prerm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] || [ "$1" = deconfigure ]; then if [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp guard-remove; fi; fi\n')
+        (control / "prerm").chmod(0o755)
+        (control / "postrm").write_text('#!/bin/sh\nset -e\ncase "$1" in\n  remove) if [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp remove; fi ;;\n  purge) if [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp purge; fi ;;\nesac\n')
         (control / "postrm").chmod(0o755)
     if hook == "kernel":
         (control / "postrm").write_text('#!/bin/sh\nset -e\nif [ "$1" = remove ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove ' + krel + '; fi\n')
@@ -236,14 +254,17 @@ def rpm(item, stage, out, krel, work):
         (top / p).mkdir(parents=True)
     fields = ["%global debug_package %{nil}", "%global __os_install_post %{nil}", "%global _build_id_links none",
               f"Name: {item['name']}", f"Version: {item['version']}", f"Release: {item['release']}",
-              f"Summary: Gaokun3 {item['role']} package", "License: GPL-2.0-only" if item["role"] not in ("firmware", "support", "el2") else "License: See included source provenance",
+              f"Summary: Gaokun3 {item['role']} package", "License: GPL-2.0-only" if item["role"] not in ("firmware", "support", "el2", "visor") else "License: See included source provenance",
               f"BuildArch: {item['arch']}", "AutoReqProv: no"]
     fields += ["Requires: " + d for d in item["deps"]]
     fields += ["Provides: " + d for d in item["provides"]]
     fields += ["%description", f"Gaokun3 {item['role']} package.", "%prep", "%build", "%install",
                "mkdir -p %{buildroot}", f"cp -a {shell_quote(stage)}/. %{{buildroot}}/"]
     if item["hook"]:
-        fields += ["%posttrans", (UCM_REFRESH + "\n" if item["hook"] == "support" else "") + REFRESH]
+        if item["hook"] == "visor":
+            fields += ["%posttrans", "if [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp install; fi"]
+        else:
+            fields += ["%posttrans", (UCM_REFRESH + "\n" if item["hook"] == "support" else "") + REFRESH]
     if item["role"] in ("kernel", "modules"):
         fields += ["%preun", guard(krel)]
     if item["hook"] == "support":
@@ -251,6 +272,9 @@ def rpm(item, stage, out, krel, work):
     if item["hook"] == "el2":
         fields += ["%preun", 'if [ "$1" = 0 ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki guard-remove-el2; fi']
         fields += ["%postun", 'if [ "$1" = 0 ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove-el2; fi']
+    if item["hook"] == "visor":
+        fields += ["%preun", 'if [ "$1" = 0 ] && [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp guard-remove; fi']
+        fields += ["%postun", 'if [ "$1" = 0 ] && [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp remove; fi']
     if item["hook"] == "kernel":
         fields += ["%postun", f'if [ ! -f /usr/lib/modules/{krel}/vmlinuz ] && [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove {krel}; fi']
     if item["role"] == "modules":
@@ -284,15 +308,22 @@ def arch_package(item, stage, out, krel, work):
     configs = " ".join(shell_quote(str(p.relative_to(stage))) for p in files_in(stage / "etc")) if (stage / "etc").exists() else ""
     fields = [f"pkgname={shell_quote(item['name'])}", f"pkgver={item['version']}", f"pkgrel={item['release']}",
               f"pkgdesc={shell_quote('Gaokun3 ' + item['role'] + ' package')}", f"arch=('{item['arch']}')",
-              "license=('custom:Gaokun3 provenance' )" if item["role"] in ("firmware", "support", "el2") else "license=('GPL-2.0-only')",
+              "license=('custom:Gaokun3 provenance' )" if item["role"] in ("firmware", "support", "el2", "visor") else "license=('GPL-2.0-only')",
               f"depends=({deps})", f"backup=({configs})", "options=('!strip' '!debug' '!lto' '!buildflags' '!zipman')"]
-    if item["hook"] in ("support", "kernel", "el2"):
+    if item["hook"] in ("support", "kernel", "el2", "visor"):
         # Refresh UKIs only in the PostTransaction hook, after all packages
         # are installed. A per-package post_install is too early.
         if item["hook"] == "support":
             script = f"post_install() {{ {UCM_REFRESH}; }}\npost_upgrade() {{ {UCM_REFRESH}; }}\npre_remove() {{ {UCM_REMOVE}; }}\n"
         elif item["hook"] == "el2":
             script = "pre_remove() { if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki guard-remove-el2; fi; }\npost_remove() { if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove-el2; fi; }\n"
+        elif item["hook"] == "visor":
+            script = (
+                "post_install() { if [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp install; fi; }\n"
+                "post_upgrade() { if [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp install; fi; }\n"
+                "pre_remove() { if [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp guard-remove; fi; }\n"
+                "post_remove() { if [ -x /usr/libexec/gaokun3/visor-esp ]; then /usr/libexec/gaokun3/visor-esp remove; fi; }\n"
+            )
         else:
             script = f"post_remove() {{ if [ -x /usr/bin/gaokun3-uki ]; then /usr/bin/gaokun3-uki remove {krel} || return $?; fi; {cleanup_indexes(krel)}; }}\n"
         (build / "package.install").write_text(script)
@@ -374,7 +405,7 @@ def main():
             count = verify(pkg, stage, a.format, work)
             manifest["packages"].append(dict(name=item["name"], version=item["version"] + "-" + item["release"],
                                              role=item["role"], architecture=item["arch"], file=pkg.name, sha256=digest(pkg),
-                                             size=pkg.stat().st_size, files=count, install=item["role"] not in ("headers", "headers-tracking", "el2")))
+                                             size=pkg.stat().st_size, files=count, install=item["role"] not in ("headers", "headers-tracking", "el2", "visor")))
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (out / "SHA256SUMS").write_text("".join(f"{x['sha256']}  {x['file']}\n" for x in manifest["packages"]))
     print(json.dumps(manifest, indent=2))

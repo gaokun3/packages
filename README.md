@@ -16,6 +16,7 @@ On current images the package source is already configured. Install `linux-gaoku
 - Firmware: device firmware and DSP companion; independent of kernel updates.
 - Support: hardware configuration and the shared UKI installation/update hook.
 - Optional EL2/KVM boot (`gaokun3-el2`, published with `support-v…`): adds a side-by-side `[EL2/KVM]` UKI entry (`*-el2.efi`) and ledger-tracked UEFI boot assets (`slbounce`, `qebspil`, `tcblaunch.exe`) without modifying default EL1 images.
+- Optional Visor graphical boot manager (`gaokun3-visor`, published with `support-v…`): installs touch-enabled Visor BootManager into `/boot/efi/EFI/visor` and activates it at `\EFI\BOOT\BOOTAA64.EFI` while preserving `systemd-boot`, syncing EL2 UEFI drivers with `gaokun3-el2`, and atomically restoring `systemd-boot` on removal.
 
 See [platform/README.md](platform/README.md) for build commands, installation and upgrades. [Releases](https://github.com/gaokun3/packages/releases) provide independently versioned `kernel-v…`, `firmware-v…`, `support-v…`, `sensors-config-v…` and userspace packages. Headers are not needed for ordinary desktop use.
 

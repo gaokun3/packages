@@ -96,6 +96,7 @@ build_support() {
     install -Dm0755 "$HERE/uki/gaokun3-uki" "$d/usr/bin/gaokun3-uki"
     install -Dm0755 "$HERE/uki/90-gaokun3-uki.install" "$d/usr/lib/gaokun3/90-gaokun3-uki.install"
     install -Dm0755 "$HERE/uki/el2-esp" "$d/usr/libexec/gaokun3/el2-esp"
+    install -Dm0755 "$HERE/uki/visor-esp" "$d/usr/libexec/gaokun3/visor-esp"
     install -Dm0644 "$b/dracut/90-gaokun3.conf" "$d/etc/dracut.conf.d/90-gaokun3.conf"
     install -Dm0644 "$b/fingerprint/10-gaokun.conf" "$d/etc/systemd/system/fprintd.service.d/10-gaokun.conf"
     install -Dm0644 "$b/network/10-gaokun3-wifi-mac.conf" "$d/etc/NetworkManager/conf.d/10-gaokun3-wifi-mac.conf"
@@ -121,6 +122,7 @@ build_support() {
     install -Dm0644 "$HERE/README.md" "$d/usr/share/doc/gaokun3-support/README.md"
     printf '%s-%s\n' "$SUPPORT_VERSION" "$SUPPORT_REVISION" > "$d/usr/share/gaokun3/support-version"
     build_el2
+    build_visor
 }
 fetch_pinned() {
     local url="$1" expected="$2" dest="$3"
@@ -145,6 +147,21 @@ build_el2() {
     install -Dm0644 "$HERE/el2/SHA256SUMS" "$d/usr/share/doc/gaokun3-el2/SOURCE-SHA256SUMS"
     mkdir -p "$d/usr/share/gaokun3"
     printf '%s-%s\n' "$SUPPORT_VERSION" "$SUPPORT_REVISION" > "$d/usr/share/gaokun3/el2-version"
+}
+build_visor() {
+    local d="$out/visor" cache="$work/visor-cache"
+    fetch_pinned "$VISOR_EFI_URL" "$VISOR_EFI_SHA256" "$cache/visor_aa64.efi"
+    fetch_pinned "$VISOR_ASSETS_URL" "$VISOR_ASSETS_SHA256" "$cache/visor-esp-assets.tar"
+    rm -rf "$d"
+    install -Dm0644 "$cache/visor_aa64.efi" "$d/usr/lib/gaokun3/visor/visor_aa64.efi"
+    install -Dm0644 "$HERE/visor/boot.conf" "$d/usr/lib/gaokun3/visor/boot.conf"
+    mkdir -p "$d/usr/lib/gaokun3/visor/assets"
+    tar --no-same-owner -xf "$cache/visor-esp-assets.tar" -C "$d/usr/lib/gaokun3/visor/assets"
+    test -s "$d/usr/lib/gaokun3/visor/assets/logo.png"
+    test -s "$d/usr/lib/gaokun3/visor/assets/icons/ubuntu.png"
+    install -Dm0644 "$HERE/visor/PROVENANCE.md" "$d/usr/share/doc/gaokun3-visor/PROVENANCE.md"
+    mkdir -p "$d/usr/share/gaokun3"
+    printf '%s-%s\n' "$SUPPORT_VERSION" "$SUPPORT_REVISION" > "$d/usr/share/gaokun3/visor-version"
 }
 case "$mode" in
     kernel) build_kernel ;;

@@ -32,6 +32,12 @@ elif [[ "$action" = guard-remove-paths ]]; then
             fi
             continue
         fi
+        if [[ "$path" = "usr/share/gaokun3/visor-version" ]]; then
+            if [[ "${GAOKUN3_UKI_DEFER:-0}" != 1 && -s /etc/kernel/cmdline && -s /etc/kernel/entry-token && -x /usr/libexec/gaokun3/visor-esp ]]; then
+                /usr/libexec/gaokun3/visor-esp guard-remove
+            fi
+            continue
+        fi
         [[ "$path" =~ ^usr/lib/modules/([^/]+)/gaokun3-kernel$ ]] || continue
         guard_remove "${BASH_REMATCH[1]}"
     done

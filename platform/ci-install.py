@@ -36,7 +36,7 @@ def validate(directory, distro, commit, firmware, kernel_release, firmware_versi
     data_arch = {"deb": "all", "rpm": "noarch", "arch": "any"}[fmt]
     for package in manifest["packages"]:
         role = package["role"]
-        if role in ("headers", "headers-tracking", "el2"):
+        if role in ("headers", "headers-tracking", "el2", "visor"):
             if package["install"]:
                 raise ValueError("Optional package must not be installed by default: " + role)
             continue

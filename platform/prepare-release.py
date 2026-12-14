@@ -75,7 +75,7 @@ def main():
                 version = base.replace("-rc", "rc" if fmt == "arch" else "~rc") + "-" + revision
                 selected = [x for x in m["packages"] if x["role"] in KERNEL_ROLES]
             elif component == "support":
-                roles = {"support", "el2"}
+                roles = {"support", "el2", "visor"}
                 selected = [x for x in m["packages"] if x["role"] in roles]
                 version = source["support_version"]
             else:
@@ -88,7 +88,7 @@ def main():
                 raise ValueError(f"Incomplete {component}/{fmt} artifact")
             release["formats"][fmt] = []
             for item in selected:
-                if item["version"] != version or item["install"] is not (item["role"] not in {"headers", "headers-tracking", "el2"}):
+                if item["version"] != version or item["install"] is not (item["role"] not in {"headers", "headers-tracking", "el2", "visor"}):
                     raise ValueError("Incorrect package version or install role")
                 name = item["file"]
                 if not re.fullmatch(r"[A-Za-z0-9_.+~-]+", name) or not name.endswith(EXT[fmt]):

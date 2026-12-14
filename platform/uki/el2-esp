@@ -15,11 +15,17 @@ EL2_SRC = Path("/usr/lib/gaokun3/el2")
 FW_SRC_DIR = Path("/usr/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3")
 STATE_DIR = Path("/var/lib/gaokun3/el2")
 LEDGER_PATH = STATE_DIR / "ledger.json"
+VISOR_LEDGER_PATH = Path("/var/lib/gaokun3/visor/ledger.json")
 
 EFI_ASSETS = (
     (EL2_SRC / "slbounceaa64.efi", "EFI/systemd/drivers/slbounceaa64.efi"),
     (EL2_SRC / "qebspilaa64.efi", "EFI/systemd/drivers/qebspilaa64.efi"),
     (EL2_SRC / "tcblaunch.exe", "tcblaunch.exe"),
+)
+
+VISOR_EFI_ASSETS = (
+    (EL2_SRC / "slbounceaa64.efi", "EFI/visor/drivers/slbounceaa64.efi"),
+    (EL2_SRC / "qebspilaa64.efi", "EFI/visor/drivers/qebspilaa64.efi"),
 )
 
 DSP_FILES = (
@@ -190,10 +196,59 @@ def cmd_sync_assets() -> None:
     for src, rel in EFI_ASSETS:
         atomic_install(src, rel, ledger, {"kind": "efi"})
 
+    if VISOR_LEDGER_PATH.is_file():
+        for src, rel in VISOR_EFI_ASSETS:
+            atomic_install(src, rel, ledger, {"kind": "efi-visor"})
+
     for name in DSP_FILES:
         src = FW_SRC_DIR / name
         rel = f"firmware/qcom/sc8280xp/HUAWEI/gaokun3/{name}"
         atomic_install(src, rel, ledger, {"kind": "firmware"})
+
+
+def cmd_unsync_visor() -> None:
+    if not LEDGER_PATH.is_file():
+        return
+    uid = require_mounted_esp()
+    ledger = load_ledger()
+    verify_esp_uuid(ledger, uid)
+    files = ledger.get("files", {})
+    changed = False
+    for rel, meta in list(files.items()):
+        if meta.get("kind") != "efi-visor":
+            continue
+        dest = ESP / rel
+        if meta.get("ownership") == "owned" and dest.is_file() and not dest.is_symlink():
+            if sha256_file(dest) == meta.get("sha256"):
+                dest.unlink()
+                fsync_dir(dest.parent)
+                print(f"Removed {dest}")
+            else:
+                print(f"Keeping modified ESP file (SHA256 changed): {dest}", file=sys.stderr)
+                continue
+        files.pop(rel, None)
+        changed = True
+
+    created_dirs = ledger.get("created_dirs", [])
+    kept_dirs = []
+    for rel in sorted(created_dirs, key=lambda s: s.count("/"), reverse=True):
+        if rel == "EFI/visor/drivers" or rel.startswith("EFI/visor/drivers/"):
+            d = ESP / rel
+            if d.is_dir():
+                try:
+                    d.rmdir()
+                    print(f"Removed empty ESP dir: {d}")
+                    changed = True
+                    continue
+                except OSError:
+                    kept_dirs.append(rel)
+                    continue
+            changed = True
+            continue
+        kept_dirs.append(rel)
+    if changed:
+        ledger["created_dirs"] = list(reversed(kept_dirs))
+        save_ledger(ledger)
 
 
 def verify_el2_uki(uki_path: Path) -> None:
@@ -341,10 +396,12 @@ def main() -> None:
     if os.geteuid() != 0:
         raise SystemExit("Run as root")
     if len(sys.argv) < 2:
-        raise SystemExit("Usage: el2-esp {sync-assets|install-uki|remove-uki|guard-remove|remove-all}")
+        raise SystemExit("Usage: el2-esp {sync-assets|unsync-visor|install-uki|remove-uki|guard-remove|remove-all}")
     cmd = sys.argv[1]
     if cmd == "sync-assets":
         cmd_sync_assets()
+    elif cmd == "unsync-visor":
+        cmd_unsync_visor()
     elif cmd == "install-uki":
         if len(sys.argv) != 7:
             raise SystemExit("Usage: el2-esp install-uki KVER SRC DEST_REL STAMP HASH")

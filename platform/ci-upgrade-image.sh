@@ -127,7 +127,7 @@ for p in m["packages"]:
     if p["role"] not in roles:
         continue
     assert p["role"] not in selected
-    if p["role"] == "el2":
+    if p["role"] in ("el2", "visor"):
         assert p["install"] is False
     else:
         assert p["install"] is True
@@ -311,6 +311,105 @@ test "$el1_hash_before" = "$(hashfile "$old_uki")"
 test "$loader_hash_before" = "$(hashfile "$mnt/boot/efi/loader/loader.conf")"
 verify_kernel "$old"
 
+echo "==> Optional gaokun3-visor install, EL2 driver coexistence, and clean systemd-boot restore"
+boot_efi_before="$(hashfile "$mnt/boot/efi/EFI/BOOT/BOOTAA64.EFI")"
+sd_boot_before="$(hashfile "$mnt/boot/efi/EFI/systemd/systemd-bootaa64.efi")"
+# Case 1: Visor alone (EL1), then add EL2, then remove EL2 while keeping Visor.
+install_selected "$(dirname "$manifest")" visor
+visor_efi_hash="$(hashfile "$mnt/usr/lib/gaokun3/visor/visor_aa64.efi")"
+test "$visor_efi_hash" = "$(hashfile "$mnt/boot/efi/EFI/BOOT/BOOTAA64.EFI")"
+test "$visor_efi_hash" = "$(hashfile "$mnt/boot/efi/EFI/visor/visor_aa64.efi")"
+test "$sd_boot_before" = "$(hashfile "$mnt/boot/efi/EFI/systemd/systemd-bootaa64.efi")"
+test "$loader_hash_before" = "$(hashfile "$mnt/boot/efi/loader/loader.conf")"
+test -s "$mnt/boot/efi/EFI/visor/boot.conf"
+test -s "$mnt/boot/efi/EFI/visor/logo.png"
+test -s "$mnt/boot/efi/EFI/visor/icons/ubuntu.png"
+test ! -e "$mnt/boot/efi/EFI/visor/drivers"
+test -s "$mnt/var/lib/gaokun3/visor/ledger.json"
+
+install_selected "$(dirname "$manifest")" el2
+test -s "$mnt/boot/efi/EFI/systemd/drivers/slbounceaa64.efi"
+test -s "$mnt/boot/efi/EFI/systemd/drivers/qebspilaa64.efi"
+test -s "$mnt/boot/efi/EFI/visor/drivers/slbounceaa64.efi"
+test -s "$mnt/boot/efi/EFI/visor/drivers/qebspilaa64.efi"
+test -s "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi"
+
+# Removing EL2 while Visor remains must clean EFI/visor/drivers without touching Visor.
+case "$distro" in
+    ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- purge -y gaokun3-el2 ;;
+    fedora) run dnf5 --disable-repo="*" -y --setopt=clean_requirements_on_remove=False remove gaokun3-el2 ;;
+    arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -R --noconfirm gaokun3-el2 ;;
+esac
+test ! -e "$mnt/boot/efi/EFI/visor/drivers"
+test ! -e "$mnt/boot/efi/EFI/systemd/drivers/slbounceaa64.efi"
+test "$visor_efi_hash" = "$(hashfile "$mnt/boot/efi/EFI/BOOT/BOOTAA64.EFI")"
+test -s "$mnt/boot/efi/EFI/visor/boot.conf"
+
+# Remove Visor cleanly (unmodified boot.conf + simulated runtime boot.log/state.dat) -> zero residue.
+printf 'simulated boot log\n' > "$mnt/boot/efi/EFI/visor/boot.log"
+printf 'simulated state\n' > "$mnt/boot/efi/EFI/visor/state.dat"
+case "$distro" in
+    ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- remove -y gaokun3-visor ;;
+    fedora) run dnf5 --disable-repo="*" -y --setopt=clean_requirements_on_remove=False remove gaokun3-visor ;;
+    arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -R --noconfirm gaokun3-visor ;;
+esac
+test "$boot_efi_before" = "$(hashfile "$mnt/boot/efi/EFI/BOOT/BOOTAA64.EFI")"
+test "$sd_boot_before" = "$(hashfile "$mnt/boot/efi/EFI/systemd/systemd-bootaa64.efi")"
+test ! -e "$mnt/boot/efi/EFI/visor"
+test ! -e "$mnt/var/lib/gaokun3/visor"
+
+# Case 2: Install EL2 first, then install Visor -> Visor triggers EL2 driver sync immediately.
+install_selected "$(dirname "$manifest")" el2
+test ! -e "$mnt/boot/efi/EFI/visor"
+install_selected "$(dirname "$manifest")" visor
+test -s "$mnt/boot/efi/EFI/visor/drivers/slbounceaa64.efi"
+test -s "$mnt/boot/efi/EFI/visor/drivers/qebspilaa64.efi"
+test "$visor_efi_hash" = "$(hashfile "$mnt/boot/efi/EFI/BOOT/BOOTAA64.EFI")"
+
+# User-modified boot.conf: on deb, remove restores systemd-boot while keeping boot.conf, purge cleans all.
+if [[ "$distro" = ubuntu || "$distro" = debian ]]; then
+    printf '\n# custom user setting\ntimeout=10\n' >> "$mnt/boot/efi/EFI/visor/boot.conf"
+    run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- remove -y gaokun3-visor
+    test "$boot_efi_before" = "$(hashfile "$mnt/boot/efi/EFI/BOOT/BOOTAA64.EFI")"
+    test ! -e "$mnt/boot/efi/EFI/visor/drivers"
+    test ! -e "$mnt/boot/efi/EFI/visor/visor_aa64.efi"
+    test -s "$mnt/boot/efi/EFI/visor/boot.conf"
+    # EL2 under systemd-boot stays completely intact!
+    test -s "$mnt/boot/efi/EFI/systemd/drivers/slbounceaa64.efi"
+    test -s "$mnt/boot/efi/EFI/systemd/drivers/qebspilaa64.efi"
+    test -s "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi"
+    run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- purge -y gaokun3-visor
+    test ! -e "$mnt/boot/efi/EFI/visor"
+    test ! -e "$mnt/var/lib/gaokun3/visor"
+else
+    case "$distro" in
+        fedora) run dnf5 --disable-repo="*" -y --setopt=clean_requirements_on_remove=False remove gaokun3-visor ;;
+        arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -R --noconfirm gaokun3-visor ;;
+    esac
+    test "$boot_efi_before" = "$(hashfile "$mnt/boot/efi/EFI/BOOT/BOOTAA64.EFI")"
+    test ! -e "$mnt/boot/efi/EFI/visor"
+    test ! -e "$mnt/var/lib/gaokun3/visor"
+    test -s "$mnt/boot/efi/EFI/systemd/drivers/slbounceaa64.efi"
+    test -s "$mnt/boot/efi/EFI/systemd/drivers/qebspilaa64.efi"
+    test -s "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi"
+fi
+
+# Clean up EL2 as well and verify ESP is completely back to initial EL1 systemd-boot state.
+case "$distro" in
+    ubuntu|debian) run apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- purge -y gaokun3-el2 ;;
+    fedora) run dnf5 --disable-repo="*" -y --setopt=clean_requirements_on_remove=False remove gaokun3-el2 ;;
+    arch) run pacman --config /tmp/gaokun3-upgrade-test/pacman-local.conf -R --noconfirm gaokun3-el2 ;;
+esac
+test ! -e "$mnt/boot/efi/EFI/Linux/$distro-$old-el2.efi"
+test ! -e "$mnt/var/lib/gaokun3/el2"
+test ! -e "$mnt/boot/efi/EFI/systemd/drivers/slbounceaa64.efi"
+test ! -e "$mnt/boot/efi/EFI/visor"
+test ! -e "$mnt/var/lib/gaokun3/visor"
+test "$boot_efi_before" = "$(hashfile "$mnt/boot/efi/EFI/BOOT/BOOTAA64.EFI")"
+test "$el1_hash_before" = "$(hashfile "$old_uki")"
+test "$loader_hash_before" = "$(hashfile "$mnt/boot/efi/loader/loader.conf")"
+verify_kernel "$old"
+
 rm -rf "$tmp"
 sync
-echo "PASS: $distro real kernel-only upgrade, previous kernel/UKI retention, firmware-only upgrade/downgrade UKI refresh, failed generation protection, versioned removal and index cleanup, optional gaokun3-el2 install/upgrade/zero-residue removal, no default headers, custom cmdline and per-kernel DTBs in both UKIs, EL1-only kernel"
+echo "PASS: $distro real kernel-only upgrade, previous kernel/UKI retention, firmware-only upgrade/downgrade UKI refresh, failed generation protection, versioned removal and index cleanup, optional gaokun3-el2 and gaokun3-visor install/coexistence/zero-residue removal, no default headers, custom cmdline and per-kernel DTBs in both UKIs, EL1-only kernel"
