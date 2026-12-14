@@ -162,12 +162,12 @@ jobs:
         run: |
           . platform/versions.env
           # Replace only the public kernel transaction in this disposable checkout.
-          sed -i -E '/^(linux|kernel)-gaokun3$/d' "image-builder/packages/$DISTRO/common.txt"
-          (cd image-builder && sudo ./build.sh rootfs "$DISTRO" gnome)
+          sed -i -E '/^(linux|kernel)-gaokun3$/d' "image-builder/packages/$DISTRO/minimal.txt"
+          (cd image-builder && sudo ./build.sh rootfs "$DISTRO" minimal)
           sudo unshare --mount --propagation private python3 platform/ci-install.py \
-            platform-artifacts "image-builder/out/rootfs/$DISTRO-gnome" "$DISTRO" \
+            platform-artifacts "image-builder/out/rootfs/$DISTRO-minimal" "$DISTRO" \
             "$KERNEL_COMMIT" "$FIRMWARE_COMMIT" "$KERNEL_REVISION" "$FIRMWARE_REVISION" "$SUPPORT_VERSION-$SUPPORT_REVISION"
-          (cd image-builder && sudo env SKIP_COMPRESS=1 ./build.sh image "$DISTRO" gnome)
+          (cd image-builder && sudo env SKIP_COMPRESS=1 ./build.sh image "$DISTRO" minimal)
       - name: Verify package installation and upgrade
         run: |
           set -euo pipefail

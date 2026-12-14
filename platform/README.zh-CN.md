@@ -46,7 +46,7 @@ Fedora 使用 installonly 包，Debian、Ubuntu 和 Arch 采用带版本号的�
 
 ## CI 与验证
 
-[平台构建工作流](../.github/workflows/platform-packages.yml) 手动运行，与本地共用 `build.sh`。完整验证选择 `components=all` 和 `image_smoke=true`，在四个发行版的 GNOME 镜像上执行。发布另有独立工作流。
+[平台构建工作流](../.github/workflows/platform-packages.yml) 手动运行，与本地共用 `build.sh`。完整验证选择 `components=all` 和 `image_smoke=true`，在四个发行版的最小化镜像上执行（跳过完整桌面包安装以加速验证）。发布另有独立工作流。
 
 1. 将 `IMAGE_BUILDER_COMMIT` 指向已审核的 build 提交。CI 只在临时检出目录中去掉线上内核跟踪包，通过签名源安装用户态组件。`ci-install.py` 校验候选制品的清单、来源提交、版本、架构和哈希，然后在组装镜像前安装本次构建的运行时包。
 2. 每张一次性镜像从线上签名源重装用户态元包、传感器配置和关键库。线上与本地版本一致时也重装内核跟踪包。
