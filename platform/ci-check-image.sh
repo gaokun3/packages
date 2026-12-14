@@ -30,7 +30,13 @@ cmp "$here/boot.env" "$root/usr/share/gaokun3/boot.env"
 . "$here/boot.env"
 test "$(cat "$root/etc/kernel/devicetree")" = "$KERNEL_DTB"
 uuid="$(blkid -s UUID -o value "${loop}p2")"
-[[ "$(cat "$root/etc/kernel/cmdline") " == "root=UUID=$uuid rw $KERNEL_CMDLINE_DEFAULT "* ]]
+cmdline="$(cat "$root/etc/kernel/cmdline")"
+expected="root=UUID=$uuid rw $KERNEL_CMDLINE_DEFAULT"
+if [[ "$distro" == fedora ]]; then
+    [[ "$cmdline" =~ ^"$expected lsm="[^[:space:]]+$ ]]
+else
+    [[ "$cmdline" == "$expected" ]]
+fi
 test -s "$root/usr/lib/modules/$kver/vmlinuz"
 test -s "$root/usr/lib/modules/$kver/modules.dep"
 test -s "$root/usr/lib/modules/$kver/dtb/$KERNEL_DTB"
