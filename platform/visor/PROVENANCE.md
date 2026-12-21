@@ -5,9 +5,9 @@
 ## Pinned Release Inputs
 
 - Repository: https://github.com/gaokun3/Visor-BootManager (`gaokun3` branch)
-- Release tag: `v1.6.4-gaokun3.2` (commit `de2756a8138d1785355a9bb3ac56414f7031986a`)
-- `visor_aa64.efi` SHA256: `cc3e5e2aebd838d10fa3383f072a4c430744d4c4bb55c475a7559da8fe3d6a29`
-- `visor-esp-assets.tar` SHA256: `9d08a21dacd7d6acb6c6cf2faaac11654298993fa0e26d2385f38f88b7307fc5`
+- Release tag: `v1.6.4-gaokun3.3` (commit `e27d18e9ca7ae440aea53aa6e9ad692c4c7c1d9b`)
+- `visor_aa64.efi` SHA256: `6ea5b64740d3a04325557c82dcc62baadedb4432b4495371b1af6ca603df25b7`
+- `visor-esp-assets.tar` SHA256: `c1e4e80fe041a74b9c79be172aa2c6442a6c098363f2e7c5da0c976b2688b604`
 
 ## Licensing & Attribution
 
