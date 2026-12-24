@@ -31,6 +31,7 @@ The payload command also accepts kernel, firmware, support or data (firmware + s
 | Support | gaokun3-support | gaokun3-support | gaokun3-support |
 | Optional EL2/KVM boot | gaokun3-el2 | gaokun3-el2 | gaokun3-el2 |
 | Optional Visor boot manager | gaokun3-visor | gaokun3-visor | gaokun3-visor |
+| Optional Plymouth splash | gaokun3-plymouth-theme | gaokun3-plymouth-theme | gaokun3-plymouth-theme |
 
 Each artifact contains native packages, manifest.json and SHA256SUMS. Native tools unpack and byte-check every package. Headers are optional and never a runtime dependency. The kernel build smoke-tests an external module.
 
@@ -39,6 +40,22 @@ Each artifact contains native packages, manifest.json and SHA256SUMS. Native too
 Use apt, dnf or pacman with a trusted matching runtime package set. Mount /boot/efi and preserve the device-specific /etc/kernel/{cmdline,entry-token,install.conf} (layout=uki). The native transaction calls gaokun3-uki via kernel-install; dracut and ukify generate and verify a versioned UKI before replacing it. Firmware/support updates refresh installed packaged kernels. Fedora uses installonly packages, and Debian/Ubuntu and Arch use versioned runtime names, so previous modules and UKIs remain available. Do not remove a running kernel or its matching modules. The existing systemd-boot selection policy is not changed. Installing the optional `gaokun3-el2` package adds a side-by-side `[EL2/KVM]` UKI entry (`*-el2.efi`) for each kernel that ships the EL2 DTB, deploys pinned UEFI boot drivers (`slbounce` and `qebspil`), `tcblaunch.exe`, and DSP firmware copies into `/boot/efi`, and tracks every owned ESP file in `/var/lib/gaokun3/el2/ledger.json` for clean removal while keeping the original EL1 boot entry untouched. In EL2 mode without QHEE, DSP subsystems are pre-started by UEFI (`qcom,broken-reset`) and cannot be hot-restarted if a DSP crashes. Installing the optional `gaokun3-visor` package deploys the Gaokun3-adapted Visor BootManager (`\EFI\visor\`) and activates it at `\EFI\BOOT\BOOTAA64.EFI` with a strict ledger (`/var/lib/gaokun3/visor/ledger.json`) while preserving `\EFI\systemd\systemd-bootaa64.efi` and `\loader\loader.conf`, coordinating EL2 UEFI drivers in `\EFI\visor\drivers\` with `gaokun3-el2` in any install/remove order, preserving user-modified `boot.conf` across upgrades and `apt remove`, and atomically restoring `systemd-boot` on removal (`apt purge` cleans modified config too). For initial image assembly only, GAOKUN3_UKI_DEFER=1 defers the hook until the target ESP and boot configuration exist. Secure Boot requires an explicitly configured signing policy.
 
 The firmware uses /usr/lib/firmware/updates for generic overrides and the existing paths for device-specific DSP, GPU, audio and fingerprint files. The package includes firmware provenance and original SHA256SUMS; vendor redistribution terms have not been independently verified. The Bluetooth helper edits the packaged override. RSCS.bin is separate from the sensor configuration package. The support package registers card-specific ALSA UCM aliases and does not overwrite the shared distro dispatcher. Fedora SELinux and desktop setup remain image-specific.
+
+### Plymouth boot and shutdown animation
+
+Install `gaokun3-plymouth-theme` to make the theme available. To activate it
+on a Gaokun3 installation that uses the packaged UKI hook:
+
+1. Record the current theme setting, then set `Theme=gaokun3` in the
+   `[Daemon]` section of `/etc/plymouth/plymouthd.conf`.
+2. Append `splash` to the existing line in `/etc/kernel/cmdline`, preserving
+   the other arguments.
+3. With `/boot/efi` mounted, run `sudo gaokun3-uki rebuild`. Use the same
+   command to pick up changed animation files in existing UKIs after an upgrade.
+
+To switch back, restore the previous theme setting, remove `splash` if you
+added it in step 2, and run `sudo gaokun3-uki rebuild` after removing the theme
+package. The package itself only installs theme files and provenance.
 
 ## CI and validation
 
