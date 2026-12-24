@@ -1,0 +1,132 @@
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+logo.landscape = Image("logo.png");
+logo.portrait = Image("logo-portrait.png");
+logo.sprite = Sprite(logo.landscape);
+activity.sprite = Sprite();
+message.sprite = Sprite();
+message.sprite.SetZ(10);
+mode = Plymouth.GetMode();
+poweroff = mode == "shutdown";
+frame = 0;
+prompt = "";
+notice = "";
+
+activity_prefix = "activity-";
+if (poweroff)
+    activity_prefix = "poweroff-";
+for (index = 0; index < 48; index++) {
+    activity.landscape[index] = Image(activity_prefix + index + ".png");
+    activity.portrait[index] = Image(activity_prefix + "portrait-" + index + ".png");
+}
+
+fun place() {
+    width = Window.GetWidth();
+    height = Window.GetHeight();
+    x = Window.GetX();
+    y = Window.GetY();
+    if (width == 1600 && height == 2560) {
+        # The early simple framebuffer uses the panel's raw portrait scanout.
+        # The native DRM driver exposes the same coordinates in landscape.
+        logo.sprite.SetImage(logo.portrait);
+        logo.sprite.SetPosition(x + 640, y + 896, 0);
+        activity.sprite.SetImage(activity.portrait[global.frame]);
+        activity.sprite.SetPosition(x + 552, y + 1190, 1);
+    } else {
+        logo.sprite.SetImage(logo.landscape);
+        logo.sprite.SetPosition(x + Math.Int((width - 768) / 2),
+                                y + Math.Int((height - 321) / 2), 0);
+        activity.sprite.SetImage(activity.landscape[global.frame]);
+        activity.sprite.SetPosition(x + Math.Int((width - 180) / 2),
+                                    y + Math.Int(height / 2) + 240, 1);
+    }
+    if (global.message.image) {
+        message_image = global.message.image;
+        if (width == 1600 && height == 2560) {
+            message_image = global.message.portrait;
+            message.sprite.SetPosition(x + 480 - message_image.GetWidth(),
+                                       y + Math.Int((height - message_image.GetHeight()) / 2), 10);
+        } else {
+            message.sprite.SetPosition(x + Math.Int((width - message_image.GetWidth()) / 2),
+                                       y + Math.Int(height / 2) + 320, 10);
+        }
+        message.sprite.SetImage(message_image);
+    }
+}
+
+fun refresh() {
+    place();
+    if ((mode == "boot" || poweroff) && global.prompt == "")
+        activity.sprite.SetOpacity(1);
+    else
+        activity.sprite.SetOpacity(0);
+    if (poweroff) {
+        if (global.prompt == "") {
+            logo.sprite.SetOpacity(1 - 0.68 * global.frame / 47);
+            if (global.frame < 47)
+                global.frame++;
+        } else
+            logo.sprite.SetOpacity(1);
+    } else {
+        global.frame++;
+        if (global.frame >= 48)
+            global.frame = 0;
+    }
+}
+
+fun render_message() {
+    text = global.notice;
+    if (global.prompt != "")
+        text = global.prompt;
+    if (text == "") {
+        message.sprite.SetOpacity(0);
+    } else {
+        global.message.image = Image.Text(text, 1, 1, 1);
+        global.message.portrait = global.message.image.Rotate(Math.Pi / 2);
+        message.sprite.SetOpacity(1);
+        place();
+    }
+}
+
+fun display_message(text) {
+    global.notice = text;
+    render_message();
+}
+
+fun hide_message(text) {
+    if (global.notice == text)
+        global.notice = "";
+    render_message();
+}
+
+fun display_normal() {
+    global.prompt = "";
+    render_message();
+}
+
+fun display_password(text, bullets) {
+    for (index = 0; index < bullets; index++)
+        text += " *";
+    global.prompt = text;
+    render_message();
+}
+
+fun display_question(text, answer) {
+    global.prompt = text + " " + answer;
+    render_message();
+}
+
+fun system_update(progress) {
+    display_message("Installing updates " + Math.Int(progress) + "%");
+}
+
+Plymouth.SetRefreshFunction(refresh);
+Plymouth.SetDisplayMessageFunction(display_message);
+Plymouth.SetHideMessageFunction(hide_message);
+Plymouth.SetDisplayNormalFunction(display_normal);
+Plymouth.SetDisplayPasswordFunction(display_password);
+Plymouth.SetDisplayQuestionFunction(display_question);
+Plymouth.SetSystemUpdateFunction(system_update);
+message.sprite.SetOpacity(0);
+refresh();

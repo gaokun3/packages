@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Gaokun3
+Description=MateBook E Go firmware logo and boot animation
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/gaokun3
+ScriptFile=/usr/share/plymouth/themes/gaokun3/gaokun3.script

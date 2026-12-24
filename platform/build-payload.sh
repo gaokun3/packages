@@ -123,6 +123,15 @@ build_support() {
     printf '%s-%s\n' "$SUPPORT_VERSION" "$SUPPORT_REVISION" > "$d/usr/share/gaokun3/support-version"
     build_el2
     build_visor
+    build_plymouth_theme
+}
+build_plymouth_theme() {
+    local d="$out/plymouth-theme" src="$HERE/board/plymouth"
+    local theme="$d/usr/share/plymouth/themes/gaokun3"
+    rm -rf "$d"
+    install -d "$theme"
+    install -m0644 "$src/gaokun3.plymouth" "$src/gaokun3.script" "$src/"*.png "$theme/"
+    install -Dm0644 "$src/PROVENANCE.md" "$d/usr/share/doc/gaokun3-plymouth-theme/PROVENANCE.md"
 }
 fetch_pinned() {
     local url="$1" expected="$2" dest="$3"

@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+OPTIONAL_ROLES = {"headers", "headers-tracking", "el2", "visor", "plymouth-theme"}
+PROVENANCE_ROLES = {"firmware", "support", "el2", "visor", "plymouth-theme"}
 
 
 def run(*args, **kw):
@@ -96,6 +98,14 @@ def package_plan(fmt, payload):
             "arch": (f"{support}>={sup_ver}",),
         }[fmt]
         add("gaokun3-visor", v["SUPPORT_VERSION"], v["SUPPORT_REVISION"], anyarch, "visor", ("visor",), visor_deps, "visor")
+    if (payload / "plymouth-theme").is_dir():
+        plymouth_deps = {
+            "deb": ("plymouth", "plymouth-label"),
+            "rpm": ("plymouth-plugin-script", "plymouth-plugin-label", "plymouth-scripts"),
+            "arch": ("plymouth",),
+        }[fmt]
+        add("gaokun3-plymouth-theme", v["SUPPORT_VERSION"], v["SUPPORT_REVISION"], anyarch,
+            "plymouth-theme", ("plymouth-theme",), plymouth_deps)
     if krel:
         if (payload / "kernel.commit").read_text().strip() != v["KERNEL_COMMIT"]:
             raise ValueError("Kernel payload source mismatch")
@@ -200,7 +210,7 @@ def deb(item, stage, out, krel):
     ver = item["version"] + "-" + item["release"]
     fields = [f"Package: {item['name']}", f"Version: {ver}", f"Architecture: {item['arch']}",
               "Maintainer: Gaokun3 project <gaokun3@users.noreply.github.com>",
-              "Section: kernel" if item["role"] not in ("firmware", "support", "el2", "visor") else "Section: misc",
+              "Section: misc" if item["role"] in PROVENANCE_ROLES else "Section: kernel",
               "Priority: optional", f"Description: Gaokun3 {item['role']} package"]
     if item["deps"]:
         fields.append("Depends: " + ", ".join(item["deps"]))
@@ -254,7 +264,8 @@ def rpm(item, stage, out, krel, work):
         (top / p).mkdir(parents=True)
     fields = ["%global debug_package %{nil}", "%global __os_install_post %{nil}", "%global _build_id_links none",
               f"Name: {item['name']}", f"Version: {item['version']}", f"Release: {item['release']}",
-              f"Summary: Gaokun3 {item['role']} package", "License: GPL-2.0-only" if item["role"] not in ("firmware", "support", "el2", "visor") else "License: See included source provenance",
+              f"Summary: Gaokun3 {item['role']} package",
+              "License: See included source provenance" if item["role"] in PROVENANCE_ROLES else "License: GPL-2.0-only",
               f"BuildArch: {item['arch']}", "AutoReqProv: no"]
     fields += ["Requires: " + d for d in item["deps"]]
     fields += ["Provides: " + d for d in item["provides"]]
@@ -308,7 +319,7 @@ def arch_package(item, stage, out, krel, work):
     configs = " ".join(shell_quote(str(p.relative_to(stage))) for p in files_in(stage / "etc")) if (stage / "etc").exists() else ""
     fields = [f"pkgname={shell_quote(item['name'])}", f"pkgver={item['version']}", f"pkgrel={item['release']}",
               f"pkgdesc={shell_quote('Gaokun3 ' + item['role'] + ' package')}", f"arch=('{item['arch']}')",
-              "license=('custom:Gaokun3 provenance' )" if item["role"] in ("firmware", "support", "el2", "visor") else "license=('GPL-2.0-only')",
+              "license=('custom:Gaokun3 provenance' )" if item["role"] in PROVENANCE_ROLES else "license=('GPL-2.0-only')",
               f"depends=({deps})", f"backup=({configs})", "options=('!strip' '!debug' '!lto' '!buildflags' '!zipman')"]
     if item["hook"] in ("support", "kernel", "el2", "visor"):
         # Refresh UKIs only in the PostTransaction hook, after all packages
@@ -405,7 +416,7 @@ def main():
             count = verify(pkg, stage, a.format, work)
             manifest["packages"].append(dict(name=item["name"], version=item["version"] + "-" + item["release"],
                                              role=item["role"], architecture=item["arch"], file=pkg.name, sha256=digest(pkg),
-                                             size=pkg.stat().st_size, files=count, install=item["role"] not in ("headers", "headers-tracking", "el2", "visor")))
+                                             size=pkg.stat().st_size, files=count, install=item["role"] not in OPTIONAL_ROLES))
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (out / "SHA256SUMS").write_text("".join(f"{x['sha256']}  {x['file']}\n" for x in manifest["packages"]))
     print(json.dumps(manifest, indent=2))
