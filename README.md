@@ -17,6 +17,7 @@ On current images the package source is already configured. Install `linux-gaoku
 - Support: hardware configuration and the shared UKI installation/update hook.
 - Optional EL2/KVM boot (`gaokun3-el2`, published with `support-v…`): adds a side-by-side `[EL2/KVM]` UKI entry (`*-el2.efi`) and ledger-tracked UEFI boot assets (`slbounce`, `qebspil`, `tcblaunch.exe`) without modifying default EL1 images.
 - Optional Visor graphical boot manager (`gaokun3-visor`, published with `support-v…`): installs touch-enabled Visor BootManager into `/boot/efi/EFI/visor` and activates it at `\EFI\BOOT\BOOTAA64.EFI` while preserving `systemd-boot`, syncing EL2 UEFI drivers with `gaokun3-el2`, and atomically restoring `systemd-boot` on removal.
+- Optional Plymouth splash theme (`gaokun3-plymouth-theme`, published with `support-v…`): installs the Gaokun3 boot and shutdown animation assets without changing local Plymouth or kernel command-line settings.
 
 See [platform/README.md](platform/README.md) for build commands, installation and upgrades. [Releases](https://github.com/gaokun3/packages/releases) provide independently versioned `kernel-v…`, `firmware-v…`, `support-v…`, `sensors-config-v…` and userspace packages. Headers are not needed for ordinary desktop use.
 
@@ -29,7 +30,7 @@ See [platform/README.md](platform/README.md) for build commands, installation an
   - `libssc` / `libssc2` (all 4 distros): `v0.4.4` patched to select the continuous `ambient_light` (TCS3701) SUID instead of the crashing DRI SUID and to wait for SLPI sensor registration after `registry` appears.
   - `iio-sensor-proxy` (Ubuntu 26.04, Fedora 45): `3.9` built with `-Dssc-support=enabled` against patched `libssc` (Debian 14 and Arch ARM official `iio-sensor-proxy 3.9` already link `libssc`).
 - **Fingerprint**:
-  - `libfprint` / `libfprint-2-2` (all 4 distros): Built from `gaokun3/libfprint-gaokun` (`v1.94.10-gaokun3`) with the `gaokun3_fpcmd` Goodix GDIX5125 driver.
+  - `libfprint` / `libfprint-2-2` (all 4 distros): Built from `gaokun3/libfprint-gaokun` (`v1.94.10-gaokun3`) with the `gaokun3_fpcmd` Goodix GDIX5125 and FocalTech FTE7001 driver.
 - **Camera**:
   - `libcamera-gaokun` (all 4 distros): Built from `gaokun3/libcamera-gaokun` (`v0.8.0-gaokun3`) with the `qcom-ife` hardware ISP pipeline, `simple`, and `uvcvideo`, installed into `/opt/libcamera-gaokun` (`--sysconfdir=/etc`, with `/etc/ld.so.conf.d/libcamera-gaokun.conf` and `/etc/profile.d/libcamera-gaokun.sh`) so it has zero file overlap with distro `libcamera 0.7`.
   - `libspa-0.2-libcamera` / `pipewire-plugin-libcamera` / `pipewire-libcamera` (all 4 distros): PipeWire SPA libcamera plugin built from PipeWire `1.6.12` linked against `libcamera-gaokun 0.8.0`.

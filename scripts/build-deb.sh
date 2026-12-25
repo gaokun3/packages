@@ -202,17 +202,17 @@ DEPS="$(calc_shlibs "$STAGE")"
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: libfprint-2-2
-Version: 2:${LIBFPRINT_VERSION}-1gaokun2
+Version: 2:${LIBFPRINT_VERSION}-1gaokun3
 Section: libs
 Priority: optional
 Architecture: arm64
 Maintainer: cool <bilibili@att.net>
 Depends: ${DEPS}
 Replaces: libfprint-2-2
-Description: Fingerprint library with Huawei Gaokun3 Goodix GDIX5125 fpcmd driver
+Description: Fingerprint library with Huawei Gaokun3 Goodix GDIX5125 and FocalTech FTE7001 fpcmd driver
 EOF
 printf "activate-noawait ldconfig\n" > "$STAGE/DEBIAN/triggers"
-dpkg-deb --root-owner-group --build "$STAGE" "/out/libfprint-2-2_${LIBFPRINT_VERSION}-1gaokun2_arm64.deb"
+dpkg-deb --root-owner-group --build "$STAGE" "/out/libfprint-2-2_${LIBFPRINT_VERSION}-1gaokun3_arm64.deb"
 
 # 5. libcamera-gaokun (0.8.0 with qcom-ife hardware ISP pipeline, isolated in /opt/libcamera-gaokun)
 echo "==> Building libcamera-gaokun ${LIBCAMERA_VERSION} (qcom-ife)"

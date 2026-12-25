@@ -1,9 +1,9 @@
 pkgname=libfprint
 epoch=1
 pkgver=1.94.10
-pkgrel=2
-_gaokun_commit=50372c2d3374d0d39d5721b9e0654bf243aa537f
-pkgdesc='Fingerprint library with Huawei Gaokun3 Goodix GDIX5125 driver'
+pkgrel=3
+_gaokun_commit=b4cbbd63aa272876df2a744613b678811c83c96b
+pkgdesc='Fingerprint library with Huawei Gaokun3 Goodix GDIX5125 and FocalTech FTE7001 driver'
 arch=('aarch64')
 url='https://github.com/gaokun3/libfprint-gaokun'
 license=('LGPL-2.1-or-later')
